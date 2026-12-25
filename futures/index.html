@@ -316,7 +316,7 @@ function render(rows,preserveScroll=false){
   const ag=Number.isFinite(av)?(av<0?0:av===0?1:2):3;
   const bg=Number.isFinite(bv)?(bv<0?0:bv===0?1:2):3;
   if(ag!==bg)return ag-bg;
-  if(ag===0||ag===2)return av-bv;
+  if(ag===0||ag===2)return bv-av;
   return 0;
  });
  lastVisibleRows=rows;
