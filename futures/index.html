@@ -311,12 +311,15 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
- // Единственная сортировка строк: первый столбец блока объёма (Объём % 1), по убыванию.
- // 24h change остаётся только отображаемым значением.
+ // Жёсткий фильтр перед каждым отображением: «Объём % 1» должен быть >= 0.
+ // Пустые и некорректные значения также исключаются.
  const volume1=x=>{
   const v=x.volumeChanges&&x.volumeChanges[0];
   return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
  };
+ rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>=0);
+ // Единственная сортировка строк: «Объём % 1», от большего к меньшему.
+ // 24h change остаётся только отображаемым значением.
  rows=rows.slice().sort((a,b)=>{
   const av=volume1(a),bv=volume1(b);
   if(av===null)return bv===null?String(a.ticker).localeCompare(String(b.ticker)):1;
