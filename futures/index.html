@@ -196,12 +196,13 @@ function averageVolume(candles,minutes,field){
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function liquidationRates(symbol,now=Date.now()){
  const events=liquidationEvents.get(symbol);
- return LIQ_WINDOWS.map(minutes=>{
+ const rates=WINDOWS.map(minutes=>{
   if(now-liquidationStarted<minutes*60000)return null;
   const start=now-minutes*60000;let total=0;
   if(events)for(const e of events.values())if(e.time>=start&&e.time<=now)total+=e.usdt;
   return total/minutes;
  });
+ return rates.slice(0,6).map((v,i)=>v>0&&rates[i+1]!=null?(rates[i+1]-v)/v*100:null);
 }
 function connectLiquidationStream(){
  if(!('WebSocket' in window)){ $('liqstatus').textContent='Поток ликвидаций недоступен в этом браузере';return; }
@@ -331,7 +332,7 @@ function render(rows,preserveScroll=false){
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','1000 уровней × 40']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Сделки/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Ликвидации лонгов USDT/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Сделки/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Ликвидации лонгов % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
  const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.liquidationChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
  const scales=Array.from({length:38},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
