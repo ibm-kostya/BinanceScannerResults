@@ -96,8 +96,8 @@ th:nth-child(3),td:nth-child(3){
 }
 
 /* Числовые столбцы */
-th:nth-child(n+4):nth-child(-n+33),
-td:nth-child(n+4):nth-child(-n+33){
+th:nth-child(n+4):nth-child(-n+27),
+td:nth-child(n+4):nth-child(-n+27){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -106,12 +106,11 @@ td:nth-child(n+4):nth-child(-n+33){
  text-align:center;
 }
 
-/* Белые разделители блоков: цена | стакан | объём | сделки | покупки/продажи */
+/* Белые разделители блоков: цена | стакан | объём | покупки/продажи */
 th:nth-child(4),td:nth-child(4),
 th:nth-child(10),td:nth-child(10),
 th:nth-child(16),td:nth-child(16),
-th:nth-child(22),td:nth-child(22),
-th:nth-child(28),td:nth-child(28){
+th:nth-child(22),td:nth-child(22){
  border-left:3px solid #fff !important;
 }
 
@@ -282,16 +281,16 @@ function render(rows,preserveScroll=false){
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','1000 уровней × 40']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Сделки/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
- const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
- const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
+ const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
+ const scales=Array.from({length:26},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
+  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===26?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(28)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
