@@ -305,6 +305,13 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
+ rows=rows.slice().sort((a,b)=>{
+  const av=Number(a.volumeChanges&&a.volumeChanges[0]),bv=Number(b.volumeChanges&&b.volumeChanges[0]);
+  const af=Number.isFinite(av),bf=Number.isFinite(bv);
+  if(!af)return bf?1:0;
+  if(!bf)return -1;
+  return bv-av;
+ });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
