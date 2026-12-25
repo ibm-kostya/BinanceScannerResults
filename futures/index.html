@@ -329,7 +329,7 @@ function render(rows,preserveScroll=false){
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · до 40 пар']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
- const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;if(av<0&&bv>=0)return -1;if(av>=0&&bv<0)return 1;return av-bv;});
+ const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return Math.abs(av)-Math.abs(bv);});
  const vals=x=>[x.change24h,x.score,...sortPriceValues(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
  const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
