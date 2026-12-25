@@ -185,7 +185,7 @@ function averageVolume(candles,minutes,field){
    covered+=overlap;
    total+=c[field]*fraction;
   }
-  return covered>=minutes*60000*.995&&covered>0?total:null;
+  return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function calc(symbol,candles,ticker,premium){
