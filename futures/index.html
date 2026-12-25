@@ -173,7 +173,7 @@ function average(candles,minutes,field){
  for(const c of candles){const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));if(overlap){covered+=overlap;sum+=c[field]*overlap}}
  return covered>=minutes*60000*.995&&covered>0?sum/covered:null;
 }
-function averageVolume(candles,minutes,field){
+function sumVolume(candles,minutes,field){
   const end=candles[candles.length-1].end,start=end-minutes*60000;
   let covered=0,total=0;
   for(const c of candles){
@@ -185,19 +185,20 @@ function averageVolume(candles,minutes,field){
    covered+=overlap;
    total+=c[field]*fraction;
   }
-  return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
+  // Возвращаем именно сумму объёма за окно, а не средний объём в минуту.
+  return covered>=minutes*60000*.995&&covered>0?total:null;
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function calc(symbol,candles,ticker,premium){
  const prices=WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
- const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
- const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
+ const volumes=WINDOWS.map(w=>sumVolume(candles,w,'quoteVolume'));
+ const trades=WINDOWS.map(w=>sumVolume(candles,w,'tradeCount'));
+ const buys=WINDOWS.map(w=>sumVolume(candles,w,'buyQuote'));
  const center=prices[0], priceChanges=prices.slice(1).map(v=>center&&v?(center-v)/v*100:null);
  const volumeValues=volumes.slice(1);
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
  const tradeChanges=trades.slice(1).map(v=>trades[0]&&v?(trades[0]-v)/v*100:null);
- const pressure=buys.map((v,i)=>volumes[i]>0?(2*v-volumes[i])/volumes[i]*100:null).slice(1);
+ const pressure=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null).slice(1);
  const score=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+v*FIB[i],0):null;
   const priceMean6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v)=>s+v,0)/6:null;
   const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
