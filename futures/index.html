@@ -303,7 +303,14 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
- // Фильтры и сортировка строк отключены; порядок поступления данных не меняем.
+ // Сортировка по перевесу агрессивных покупок: максимум «Покупки−продажи 1» сверху.
+ rows=rows.slice().sort((a,b)=>{
+  const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
+  const af=Number.isFinite(av),bf=Number.isFinite(bv);
+  if(!af)return bf?1:0;
+  if(!bf)return -1;
+  return bv-av;
+ });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
