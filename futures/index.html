@@ -238,6 +238,13 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:CONCURRENCY},worker));
+  // Оставляем только монеты с «Объём % 1» >= 0; отсутствующие значения исключаем.
+  const volume1FilteredRows=rows.filter(x=>{
+   const v=x.volumeChanges&&x.volumeChanges[0];
+   return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+  });
+  rows.length=0;
+  rows.push(...volume1FilteredRows);
   // Keep the exact Spot layout: strongest 20 positive and strongest 20 negative around the center.
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
   const positiveBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0).sort((a,b)=>b.priceMean6-a.priceMean6).slice(0,20);
