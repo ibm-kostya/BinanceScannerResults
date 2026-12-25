@@ -348,11 +348,10 @@ function render(result){
   x.change24h,x.fibonacciScore6,
   ...(x.priceCenterChanges||Array(6).fill(null)),
   ...(x.orderBookChanges||Array(6).fill(null)),
-  ...(x.takerPressureChanges||Array(6).fill(null)),
   ...(x.volumeCenterChanges||Array(6).fill(null)),
-  ...(x.cvdChanges||Array(6).fill(null))
+  ...(x.takerPressureChanges||Array(6).fill(null))
  ];
- const scales=Array.from({length:32},(_,col)=>{
+ const scales=Array.from({length:26},(_,col)=>{
   const values=rows.map(x=>Math.abs(Number(valuesForRow(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);
   return values.length?values[Math.min(values.length-1,Math.floor((values.length-1)*.95))]||0:0;
  });
@@ -373,9 +372,8 @@ function render(result){
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',
   ...Array.from({length:6},(_,i)=>'Цена '+(i+1)),
   ...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),
-  ...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),
   ...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),
-  ...Array.from({length:6},(_,i)=>'CVD USDT '+(i+1))];
+  ...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1))];
  let table='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
  rows.forEach((row,i)=>{
   const divider=i===Math.min(20,positiveCount-positiveStart)?'divider':'';
