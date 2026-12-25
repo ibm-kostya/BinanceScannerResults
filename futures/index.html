@@ -152,7 +152,7 @@ tr:hover td{
 (()=> {
 'use strict';
 const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision';
-const MAX=50, CONCURRENCY=6, AUTO_REFRESH_MS=0;
+const MAX=100, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
@@ -306,7 +306,7 @@ async function scan(){
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
  // Show the 50 contracts with the highest 24h USDT volume.
- rows=rows.slice().sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h)).slice(0,50);
+ rows=rows.slice().sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h)).slice(0,100);
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
