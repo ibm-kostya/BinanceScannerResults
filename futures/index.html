@@ -201,8 +201,9 @@ function calc(symbol,candles,ticker,premium){
  const score=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+v*FIB[i],0):null;
   const priceMean6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v)=>s+v,0)/6:null;
   const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
+ const volumeMean6=volumeChanges.every(Number.isFinite)?volumeChanges.reduce((s,v)=>s+v,0)/6:null;
  const last=candles[candles.length-1];
- return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
+ return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,volumeMean6,change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
  quoteVolume24h:Number(ticker.quoteVolume),priceChanges,priceMean6,volumeChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
@@ -215,9 +216,9 @@ async function scan(){
   const contracts=exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT')
    .map(s=>({symbol:s.symbol,t:tickerMap.get(s.symbol),p:premiumMap.get(s.symbol)}))
    .filter(x=>x.t&&x.p&&Number(x.t.lastPrice)>0&&Number(x.t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume)).slice(0,100);
+   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume));
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
-  $('status').textContent='Контрактов: '+contracts.length+'. Загружаю 20 последних закрытых 1m свечей по каждому…';
+  $('status').textContent='Все контракты: '+contracts.length+'. Загружаю 20 последних закрытых 1m свечей по каждому…';
   let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
   async function worker(){
    while(true){const idx=cursor++;if(idx>=contracts.length)return;const x=contracts[idx];
@@ -306,9 +307,9 @@ async function scan(){
 }
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
- // Analyze the top 100 contracts by 24h USDT quote volume; show rising and falling minute-by-minute volume in the gradient.
- rows=rows.filter(x=>Array.isArray(x.volumeValues)&&x.volumeValues.length===6&&x.volumeValues.every(Number.isFinite)&&Array.isArray(x.volumeChanges)&&x.volumeChanges.length===6);
- rows.sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h));
+ // Keep every scanned USDT perpetual contract; sort by the mean of the six minute-to-minute volume changes, like the price ordering.
+ rows=rows.filter(x=>Array.isArray(x.volumeValues)&&x.volumeValues.length===6&&x.volumeValues.every(Number.isFinite)&&Array.isArray(x.volumeChanges)&&x.volumeChanges.length===6&&Number.isFinite(x.volumeMean6));
+ rows.sort((a,b)=>{const av=a.volumeMean6,bv=b.volumeMean6;if(av>0&&bv<=0)return -1;if(av<=0&&bv>0)return 1;if(av===0&&bv!==0)return 1;if(bv===0&&av!==0)return -1;return av-bv||Number(b.quoteVolume24h)-Number(a.quoteVolume24h);});
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
@@ -322,12 +323,12 @@ function render(rows,preserveScroll=false){
  const fibonacciScale=(()=>{const a=visible.map(x=>Math.abs(Number(x.score))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]||1:1;})();
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const colorForVolume=(v,x)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const changes=(x.volumeChanges||[]).map(Number).filter(Number.isFinite),scale=Math.max(0,...changes.map(Math.abs))||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
+ const colorForVolume=(v,index)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[20+index]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForFibonacci=v=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const amount=.96*Math.pow(clamp(Math.abs(n)/fibonacciScale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach(x=>{out+='<tr><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>{if(j>=20&&j<=25){const change=Number(x.volumeChanges&&x.volumeChanges[j-20]),changeText=Number.isFinite(change)?(change>0?'+':'')+change.toFixed(2)+'%':'—';return '<td style="background:'+colorForVolume(change,x)+';color:#fff"><div>'+fmtCell(v,j+1)+'</div><small style="font-size:10px;opacity:.95">'+changeText+'</small></td>';}const bg=j===1?colorForFibonacci(v):(j>=2&&j<=7?colorForPrice(v):colorFor(v,j));return '<td style="background:'+bg+';color:#fff">'+(j===32?(v||'—'):(j===0||j===1?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1)))+'</td>';}).join('')+'</tr>';});
+  visible.forEach(x=>{out+='<tr><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>{if(j>=20&&j<=25){const change=Number(x.volumeChanges&&x.volumeChanges[j-20]),changeText=Number.isFinite(change)?(change>0?'+':'')+change.toFixed(2)+'%':'—';return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff"><div>'+fmtCell(v,j+1)+'</div><small style="font-size:10px;opacity:.95">'+changeText+'</small></td>';}const bg=j===1?colorForFibonacci(v):(j>=2&&j<=7?colorForPrice(v):colorFor(v,j));return '<td style="background:'+bg+';color:#fff">'+(j===32?(v||'—'):(j===0||j===1?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1)))+'</td>';}).join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
