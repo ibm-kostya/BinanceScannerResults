@@ -306,11 +306,10 @@ async function scan(){
 }
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
- // Keep only contracts whose average USDT/min volume is growing toward the current (leftmost) block.
+ // Keep contracts with net volume growth toward the current (leftmost) block; intermediate blocks may fluctuate.
  const volumeGrowth=x=>{
   const v=(x.volumeValues||[]).map(Number);
-  if(v.length!==6||!v.every(Number.isFinite))return null;
-  for(let i=0;i<5;i++)if(!(v[i]>v[i+1]))return null;
+  if(v.length!==6||!v.every(Number.isFinite)||!(v[0]>v[5]))return null;
   return v[0]-v[5];
  };
  rows=rows.filter(x=>volumeGrowth(x)!==null).sort((a,b)=>volumeGrowth(b)-volumeGrowth(a));
