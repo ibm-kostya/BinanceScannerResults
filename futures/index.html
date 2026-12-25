@@ -266,7 +266,9 @@ async function scan(){
   const neutral=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h===0);
   const unavailable=rows.filter(x=>!Number.isFinite(x.change24h));
   const orderedRows=[...positive,...negative,...neutral,...unavailable];
-  lastRows=orderedRows;render(orderedRows);
+  lastRows=orderedRows;
+  const visibleBookRows=orderedRows.filter(x=>x.bookGroup==='ТОП-20 РОСТ'||x.bookGroup==='ТОП-20 ПАДЕНИЕ');
+  render(visibleBookRows);
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
