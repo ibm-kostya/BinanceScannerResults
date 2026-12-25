@@ -213,7 +213,7 @@ async function scan(){
   const [exchange,tickers,premiums]=await Promise.all([get('/fapi/v1/exchangeInfo'),get('/fapi/v1/ticker/24hr'),get('/fapi/v1/premiumIndex')]);
   const eligibleSymbols=new Set(exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT').map(s=>s.symbol));
   const premiumMap=new Map(premiums.map(x=>[x.symbol,x]));
-  // Свечи загружаются для всех подходящих USDT perpetual; топ-100 выбирается по фактическому минутному объёму.
+  // Свечи загружаются для всех подходящих USDT perpetual; топ-100 будет выбран по фактическому минутному объёму.
   const contracts=tickers
    .filter(t=>eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
    .map(t=>({symbol:t.symbol,t,p:premiumMap.get(t.symbol)}))
@@ -236,13 +236,10 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:CONCURRENCY},worker));
-  // Сначала топ-100 по фактическому среднему минутному объёму (USDT/мин).
+  // Топ-100 выбирается по фактически рассчитанному среднему минутному объёму (USDT/мин), не по 24h ticker.
   rows.sort((a,b)=>(Number(b.volumeValues&&b.volumeValues[0])||0)-(Number(a.volumeValues&&a.volumeValues[0])||0));
   rows.splice(100);
-  // Затем оставляем только положительный «Объём % 1».
-  const beforeVolume1Filter=rows.length;
-  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  $('status').textContent='Топ-100 по минутному объёму; положительный Объём % 1: '+rows.length+'/'+beforeVolume1Filter;
+  // Фильтр «Объём % 1 > 0» отключён: внутри топ-100 сохраняем и положительные, и отрицательные значения.
   // Keep the exact Spot layout: strongest 20 positive and strongest 20 negative around the center.
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
   const positiveBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0).sort((a,b)=>b.priceMean6-a.priceMean6).slice(0,20);
