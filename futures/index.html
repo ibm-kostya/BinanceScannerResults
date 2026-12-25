@@ -211,16 +211,18 @@ async function scan(){
  $('status').textContent='Получаю список контрактов, тикеры и funding…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
   const [exchange,tickers,premiums]=await Promise.all([get('/fapi/v1/exchangeInfo'),get('/fapi/v1/ticker/24hr'),get('/fapi/v1/premiumIndex')]);
-  const tickerMap=new Map(tickers.map(x=>[x.symbol,x])),premiumMap=new Map(premiums.map(x=>[x.symbol,x]));
-  // Отбор топ-100 контрактов по наибольшему общему объёму за 24 часа.
-  const top100By24hVolume=exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT')
-   .map(s=>({symbol:s.symbol,t:tickerMap.get(s.symbol),p:premiumMap.get(s.symbol)}))
-   .filter(x=>x.t&&x.p&&Number(x.t.lastPrice)>0&&Number(x.t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume))
-   .slice(0,100);
+  const eligibleSymbols=new Set(exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT').map(s=>s.symbol));
+  const premiumMap=new Map(premiums.map(x=>[x.symbol,x]));
+  // Сначала ранжируем 24h ticker по quoteVolume и сразу оставляем только первые 100.
+  const top100By24hVolume=tickers
+   .filter(t=>eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
+   .sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume))
+   .slice(0,100)
+   .map(t=>({symbol:t.symbol,t,p:premiumMap.get(t.symbol)}))
+   .filter(x=>x.p);
   const contracts=top100By24hVolume;
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
-  $('status').textContent='Все контракты: '+contracts.length+'. Загружаю 20 последних закрытых 1m свечей по каждому…';
+  $('status').textContent='Топ-100 выбран по 24h объёму. Загружаю свечи только для '+contracts.length+' контрактов…';
   let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
   async function worker(){
    while(true){const idx=cursor++;if(idx>=contracts.length)return;const x=contracts[idx];
