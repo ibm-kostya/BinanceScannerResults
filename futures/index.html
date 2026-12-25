@@ -148,8 +148,8 @@ tr:hover td{
 
 </style></head><body>
 <h1>Binance Futures — 6 значений от минутного центра</h1>
-<div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#263342;color:#fff;border:1px solid #536477;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Обновить</button><span id="refreshhint" style="color:#9eabb9;font-size:12px">Автозапуск при открытии · обновление каждые 5 минут</span></div>
-<div class="meta" id="meta">Подготовка сканера…</div>
+<div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" disabled style="background:#263342;color:#9eabb9;border:1px solid #536477;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:not-allowed">ПАУЗА</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Сканирование остановлено до нашего продолжения</span></div>
+<div class="meta" id="meta">Сканер на паузе. Запросы к Binance не выполняются.</div>
 <div class="stats" id="stats"></div>
 <div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
@@ -157,7 +157,7 @@ tr:hover td{
 (()=> {
 'use strict';
 const API='https://fapi.binance.com';
-const MAX=526, CONCURRENCY=6, AUTO_REFRESH_MS=5*60*1000;
+const MAX=526, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
@@ -299,9 +299,6 @@ function render(rows){
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(10)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
-$('refresh').addEventListener('click',scan);
-scan();
-timer=setInterval(()=>{if(!document.hidden)scan()},AUTO_REFRESH_MS);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&Date.now()-Number(window.__lastScan||0)>AUTO_REFRESH_MS)scan()});
+// PAUSED: no initial scan, no manual scan, no automatic refresh.
 })();
 </script></body></html>
