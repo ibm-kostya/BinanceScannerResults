@@ -308,11 +308,12 @@ function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
  // Keep only contracts whose average USDT/min volume is growing toward the current (leftmost) block.
  const volumeGrowth=x=>{
-  const v=x.volumeValues||[];
-  const first=Number(v[0]),last=Number(v[5]);
-  return Number.isFinite(first)&&Number.isFinite(last)?first-last:null;
+  const v=(x.volumeValues||[]).map(Number);
+  if(v.length!==6||!v.every(Number.isFinite))return null;
+  for(let i=0;i<5;i++)if(!(v[i]>v[i+1]))return null;
+  return v[0]-v[5];
  };
- rows=rows.filter(x=>{const growth=volumeGrowth(x);return growth!==null&&growth>0;}).sort((a,b)=>volumeGrowth(b)-volumeGrowth(a));
+ rows=rows.filter(x=>volumeGrowth(x)!==null).sort((a,b)=>volumeGrowth(b)-volumeGrowth(a));
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
