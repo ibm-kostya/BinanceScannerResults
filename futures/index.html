@@ -323,7 +323,7 @@ function render(rows,preserveScroll=false){
   const visible=rows;
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
  const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
- const scales=Array.from({length:32},(_,col)=>visible.map(x=>Math.abs(Number(vals(x)[col])).filter?0:Math.abs(Number(vals(x)[col]))).filter(n=>Number.isFinite(n)&&n>0).sort((a,b)=>a-b));
+ const scales=Array.from({length:32},(_,col)=>visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(n=>Number.isFinite(n)&&n>0).sort((a,b)=>a-b));
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n))return '#171d26';if(n===0)return '#303b47';const a=scales[col]||[];if(!a.length)return '#303b47';let rank=0;while(rank<a.length&&a[rank]<=Math.abs(n))rank++;const p=rank/a.length;const level=p<=.20?0:p<=.38?1:p<=.56?2:p<=.72?3:p<=.86?4:p<=.95?5:6;const positive=['#06452e','#087044','#079653','#00b968','#12d77c','#58ed9d','#a0ffc5'];const negative=['#50131e','#741b29','#982333','#bd2b3c','#e13a4b','#f35b68','#ff9aa2'];return (n>0?positive:negative)[level];};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
