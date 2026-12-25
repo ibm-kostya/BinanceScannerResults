@@ -141,7 +141,7 @@ tr:hover td{
 <script>
 (()=> {
 'use strict';
-const API='https://fapi.binance.com';
+const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision';
 const MAX=526, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
@@ -151,6 +151,11 @@ const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(
 async function get(path){
  const r=await fetch(API+path,{cache:'no-store',mode:'cors'});
  if(!r.ok){let body='';try{body=await r.text()}catch(_){}throw new Error('HTTP '+r.status+' '+body.slice(0,120))}
+ return r.json();
+}
+async function getSpotDepth(symbol){
+ const r=await fetch(SPOT_API+'/api/v3/depth?symbol='+encodeURIComponent(symbol)+'&limit=1000',{cache:'no-store',mode:'cors'});
+ if(!r.ok){let body='';try{body=await r.text()}catch(_){}throw new Error('Spot HTTP '+r.status+' '+body.slice(0,100))}
  return r.json();
 }
 function average(candles,minutes,field){
@@ -244,6 +249,27 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:5},bookWorker));
+  // Fetch Spot depth for the exact same Futures book candidates.
+  for(const row of bookCandidates) row.spotOrderBookChanges=[null,null,null,null,null,null];
+  let spotBookCursor=0,spotBookDone=0,spotBookErrors=0;
+  async function spotBookWorker(){
+   while(true){
+    const i=spotBookCursor++;if(i>=bookCandidates.length)return;
+    const row=bookCandidates[i];
+    try{
+     const book=await getSpotDepth(row.symbol);
+     const bids=(book.bids||[]).slice(0,1000).map(x=>Number(x[0]));
+     const asks=(book.asks||[]).slice(0,1000).map(x=>Number(x[0]));
+     const levels=[61,99,160,259,419,678,1000];
+     const means=levels.map(n=>bids.length>=n&&asks.length>=n
+      ?(bids.slice(0,n).reduce((a,v)=>a+v,0)+asks.slice(0,n).reduce((a,v)=>a+v,0))/(2*n):null);
+     row.spotOrderBookChanges=means.slice(0,6).map((v,j)=>v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
+    }catch(e){spotBookErrors++;row.spotOrderBookChanges=[null,null,null,null,null,null];}
+    spotBookDone++;
+    $('status').textContent='Спотовые стаканы 1000 уровней: '+spotBookDone+'/'+bookCandidates.length+' · ошибок/нет пары '+spotBookErrors;
+   }
+  }
+  await Promise.all(Array.from({length:5},spotBookWorker));
   const bookOk=bookCandidates.length-bookErrors;
   const positive=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h>0)
     .sort((a,b)=>a.change24h-b.change24h);
@@ -254,7 +280,7 @@ async function scan(){
   const orderedRows=[...positive,...negative,...neutral,...unavailable];
   lastRows=orderedRows;
   const visibleBookRows=orderedRows.filter(x=>x.bookGroup==='ТОП-20 РОСТ'||x.bookGroup==='ТОП-20 ПАДЕНИЕ');
-  render(visibleBookRows);
+  render(orderedRows);
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
@@ -279,16 +305,16 @@ function render(rows,preserveScroll=false){
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
- $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','1000 уровней × 40']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
+ $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · до 40 пар']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
- const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
- const scales=Array.from({length:26},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
+ const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
+ const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===26?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
+  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
