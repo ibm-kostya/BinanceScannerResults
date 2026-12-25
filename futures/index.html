@@ -308,12 +308,16 @@ async function scan(){
 }
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
- // Enforce the requested 24h ordering at the final display stage too.
+ // Arrange rows by the six-point price score around the center:
+ // negative: weaker (closer to zero) at the outside, strongest near center;
+ // positive: strongest near center, weaker toward the outside.
  rows=rows.slice().sort((a,b)=>{
-  const av=Number(a.change24h),bv=Number(b.change24h);
-  const ag=Number.isFinite(av)?(av>0?0:av<0?1:2):3;
-  const bg=Number.isFinite(bv)?(bv>0?0:bv<0?1:2):3;
-  return ag-bg||(ag===0||ag===1?av-bv:0);
+  const av=Number(a.score),bv=Number(b.score);
+  const ag=Number.isFinite(av)?(av<0?0:av===0?1:2):3;
+  const bg=Number.isFinite(bv)?(bv<0?0:bv===0?1:2):3;
+  if(ag!==bg)return ag-bg;
+  if(ag===0||ag===2)return bv-av;
+  return 0;
  });
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
