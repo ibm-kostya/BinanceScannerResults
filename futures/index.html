@@ -157,7 +157,7 @@ tr:hover td{
 (()=> {
 'use strict';
 const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision';
-const MAX=526, CONCURRENCY=6, AUTO_REFRESH_MS=0;
+const MAX=50, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
@@ -310,16 +310,8 @@ async function scan(){
 }
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
- // Separate price-only ranking: average of six price changes. Fibonacci remains untouched.
- rows=rows.slice().sort((a,b)=>{
-  const av=a.priceMean6,bv=b.priceMean6;
-  const ag=Number.isFinite(av)?(av>0?0:av===0?1:2):3;
-  const bg=Number.isFinite(bv)?(bv>0?0:bv===0?1:2):3;
-  if(ag!==bg)return ag-bg;
-  if(ag===0)return Math.abs(av)-Math.abs(bv);
-  if(ag===2)return Math.abs(bv)-Math.abs(av);
-  return 0;
- });
+ // Show the 50 contracts with the highest 24h USDT volume.
+ rows=rows.slice().sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h)).slice(0,50);
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
@@ -340,9 +332,9 @@ function render(rows,preserveScroll=false){
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===1||j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach((x,i)=>{const divider=i===priceDivider&&hasPriceGrowth&&hasPriceFall?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+(j===1?colorForFibonacci(v):(j>=2&&j<=7?colorForPrice(v):colorFor(v,j)))+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
+  visible.forEach(x=>{out+='<tr><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+(j===1?colorForFibonacci(v):(j>=2&&j<=7?colorForPrice(v):colorFor(v,j)))+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
