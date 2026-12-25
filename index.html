@@ -158,7 +158,7 @@ tr:hover td{
 
 <body>
 
-<h1>Binance Spot — 6 значений от минутного центра</h1>
+<h1>Binance Spot — 6 значений от минутного центра (7 точек)</h1>
 <button id="refresh" type="button" class="run-scan">Запустить один раз</button>
 <div class="meta" id="meta">Результат расчёта</div>
 <div class="stats" id="stats"></div>
@@ -173,7 +173,7 @@ tr:hover td{
 'use strict';
 const API='https://data-api.binance.vision';
 const MAX_COINS=526, CONCURRENCY=8, BOOK_CONCURRENCY=4;
-const TIMES=[40320,24919.65389,15401.51662,9518.860706,5883.103032,3636.034012,2247.23981,1388.899759,858.4052898,530.5347897,327.8954201,202.6547714,125.2501677,77.41048685,47.84331697,29.56941716,18.27528873,11.29498685,6.980832418,4.314482335,2.666552741,1.648054846,1.018575307];
+const TIMES=[18.27528873,11.29498685,6.980832418,4.314482335,2.666552741,1.648054846,1.018575307];
 const FIB=0.6180339887498948;
 const INTERVAL_MS={'1d':86400000,'4h':14400000,'1h':3600000,'15m':900000,'1m':60000};
 const $=id=>document.getElementById(id);
@@ -241,7 +241,7 @@ function extractAverages(byInterval,pointIntervals,snapshot){
     .sort((a,b)=>a.start-b.start);
   cache[interval]=candles;
  });
- const prices=[],volumes=[],buys=[],sells=[],cvds=[];
+ const prices=[],volumes=[],buys=[],sells=[];
  const windowEnd=snapshot+1;
  TIMES.forEach((minutes,index)=>{
   const duration=minutes*60000,start=windowEnd-duration,interval=pointIntervals[index];
@@ -267,32 +267,21 @@ function extractAverages(byInterval,pointIntervals,snapshot){
    volumes.push(totalQuote/coveredMinutes);
    buys.push(totalBuy/coveredMinutes);
    sells.push(totalSell/coveredMinutes);
-   cvds.push(totalBuy-totalSell);
   }else{
-   prices.push(null);volumes.push(null);buys.push(null);sells.push(null);cvds.push(null);
+   prices.push(null);volumes.push(null);buys.push(null);sells.push(null);
   }
  });
- return {prices,volumes,buys,sells,cvds};
+ return {prices,volumes,buys,sells};
 }
 function calculateRow(coin,byInterval,pointIntervals,snapshot){
  const a=extractAverages(byInterval,pointIntervals,snapshot);
- const priceChanges=Array.from({length:22},(_,i)=>pct(a.prices[i],a.prices[i+1]));
- const volumeChanges=Array.from({length:22},(_,i)=>pct(a.volumes[i],a.volumes[i+1])).reverse();
- const center=22;
+ const center=TIMES.length-1;
  const priceCenterChanges=Array.from({length:6},(_,j)=>pct(a.prices[center-1-j],a.prices[center]));
  const volumeCenterChanges=Array.from({length:6},(_,j)=>pct(a.volumes[center-1-j],a.volumes[center]));
  const takerPressureChanges=Array.from({length:6},(_,j)=>{
   const i=center-1-j,b=a.buys[i],s=a.sells[i];
   const total=b!=null&&s!=null?b+s:0;
   return total>0?(b-s)/total*100:null;
- });
- const cvdChanges=Array.from({length:6},(_,j)=>a.cvds[center-1-j]);
- const weights=Array.from({length:22},(_,i)=>Math.pow(FIB,i));
- let fibonacciScore=0,totalActivity=0;
- priceChanges.forEach((value,i)=>{
-  if(value==null)return;
-  const weighted=value*weights[21-i];
-  fibonacciScore+=weighted;totalActivity+=Math.abs(weighted);
  });
  let fibonacciScore6=null,totalActivity6=null;
  if(priceCenterChanges.every(v=>v!=null)){
@@ -302,10 +291,9 @@ function calculateRow(coin,byInterval,pointIntervals,snapshot){
  }
  return {
   ticker:coin.baseAsset,symbol:coin.symbol,change24h:coin.change24h,
-  priceChanges,volumeChanges,priceCenterChanges,volumeCenterChanges,
+  priceCenterChanges,volumeCenterChanges,
   orderBookChanges:[null,null,null,null,null,null],
-  takerPressureChanges,cvdChanges,fibonacciScore,totalActivity,
-  fibonacciScore6,totalActivity6,quoteVolume24h:coin.quoteVolume24h
+  takerPressureChanges,fibonacciScore6,totalActivity6,quoteVolume24h:coin.quoteVolume24h
  };
 }
 async function runPool(items,limit,worker,onProgress){
