@@ -328,10 +328,8 @@ async function fetchBook(row){
  row.orderBookChanges=Array.from({length:6},(_,i)=>pct(means[i],means[i+1]));
 }
 function render(result){
- const allRows=result.rows||[];
+ const rows=result.rows||[];
  const positiveCount=result.positiveCount||0;
- const positiveStart=Math.max(0,positiveCount-20);
- const rows=[...allRows.slice(positiveStart,positiveCount),...allRows.slice(positiveCount,positiveCount+20)];
  const valuesForRow=x=>[
   x.change24h,x.fibonacciScore6,
   ...(x.priceCenterChanges||Array(6).fill(null)),
@@ -364,7 +362,7 @@ function render(result){
   ...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1))];
  let table='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
  rows.forEach((row,i)=>{
-  const divider=i===Math.min(20,positiveCount-positiveStart)?'divider':'';
+  const divider=i===positiveCount?'divider':'';
   const values=[row.ticker,...valuesForRow(row)];
   table+='<tr class="'+divider+'">'+values.map((v,j)=>{
    const bg=j===0?'#1a222b':colorFor(v,j-1);
