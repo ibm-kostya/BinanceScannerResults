@@ -149,12 +149,18 @@ tr:hover td{
  .tablewrap{max-height:none;overflow:visible;overscroll-behavior:auto;touch-action:pan-x pan-y pinch-zoom}
 }
 
+
+.run-scan{display:inline-flex;align-items:center;justify-content:center;margin:4px 0 10px;padding:11px 18px;border:1px solid #39b86a;border-radius:7px;background:#147a3d;color:#fff;text-decoration:none;font-weight:700;font-size:15px;cursor:pointer}
+.run-scan:active{filter:brightness(.9)}
+.scan-help{margin:0 0 12px;color:#c3ccd5;font-size:13px}
 </style>
 </head>
 
 <body>
 
 <h1>Binance Spot — 6 значений от минутного центра</h1>
+<a id="manual-scan-link" class="run-scan" href="https://github.com/ibm-kostya/Testing1/actions/workflows/scan.yml" target="_blank" rel="noopener">Запустить обновление спота</a>
+<div class="scan-help">Откроется GitHub Actions: нажми «Run workflow», затем ещё раз «Run workflow». После завершения сканирования страница обновится новыми данными.</div>
 <div class="meta" id="meta">Результат расчёта</div>
 <div class="stats" id="stats"></div>
 
