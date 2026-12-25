@@ -216,7 +216,7 @@ async function scan(){
   const contracts=exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT')
    .map(s=>({symbol:s.symbol,t:tickerMap.get(s.symbol),p:premiumMap.get(s.symbol)}))
    .filter(x=>x.t&&x.p&&Number(x.t.lastPrice)>0&&Number(x.t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume));
+   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume)).slice(0,100);
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
   $('status').textContent='Все контракты: '+contracts.length+'. Загружаю 20 последних закрытых 1m свечей по каждому…';
   let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
