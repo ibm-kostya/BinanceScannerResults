@@ -202,7 +202,7 @@ function calc(symbol,candles,ticker,premium){
   const priceMean6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v)=>s+v,0)/6:null;
   const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
  const last=candles[candles.length-1];
- return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
+ return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,volume1:volumeChanges[0],change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
  quoteVolume24h:Number(ticker.quoteVolume),priceChanges,priceMean6,volumeChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
@@ -240,7 +240,7 @@ async function scan(){
   await Promise.all(Array.from({length:CONCURRENCY},worker));
   // Оставляем только монеты с «Объём % 1» >= 0; отсутствующие значения исключаем.
   const volume1FilteredRows=rows.filter(x=>{
-   const v=x.volumeChanges&&x.volumeChanges[0];
+   const v=x.volume1;
    return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
   });
   rows.length=0;
@@ -314,7 +314,7 @@ function render(rows,preserveScroll=false){
  // Жёсткий фильтр перед каждым отображением: «Объём % 1» должен быть >= 0.
  // Пустые и некорректные значения также исключаются.
  const volume1=x=>{
-  const v=x.volumeChanges&&x.volumeChanges[0];
+  const v=x.volume1;
   return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
  };
  rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>=0);
@@ -336,7 +336,7 @@ function render(rows,preserveScroll=false){
   const visible=rows;
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
  const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return Math.abs(av)-Math.abs(bv);});
- const vals=x=>[x.change24h,x.score,...sortPriceValues(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
+ const vals=x=>[x.change24h,x.score,...sortPriceValues(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
  const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(col>=20&&col<=25?(x.volumeChanges&&x.volumeChanges[col-20]):vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const fibonacciScale=(()=>{const a=visible.map(x=>Math.abs(Number(x.score))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]||1:1;})();
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
