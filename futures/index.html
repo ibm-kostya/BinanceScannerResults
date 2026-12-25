@@ -183,10 +183,11 @@ function calc(symbol,candles,ticker,premium){
  const pressure=buys.map((v,i)=>volumes[i]>0?(2*v-volumes[i])/volumes[i]*100:null).slice(1);
  const cvd=buys.map((v,i)=>volumes[i]!=null&&v!=null?2*v-volumes[i]:null).slice(1);
  const score=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+v*FIB[i],0):null;
+  const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,pressure,cvd,score,candleEnd:last.end,candleCount:candles.length};
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,pressure,cvd,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
  if(busy)return;busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
@@ -241,8 +242,8 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:5},bookWorker));
-  const positive=rows.filter(x=>x.score!=null&&x.score>0).sort((a,b)=>a.score-b.score);
-  const negative=rows.filter(x=>x.score!=null&&x.score<0).sort((a,b)=>a.score-b.score);
+  const positive=rows.filter(x=>x.score!=null&&x.score>0).sort((a,b)=>a.score-b.score||(b.totalActivity6??0)-(a.totalActivity6??0));
+  const negative=rows.filter(x=>x.score!=null&&x.score<0).sort((a,b)=>a.score-b.score||(b.totalActivity6??0)-(a.totalActivity6??0));
   const neutral=rows.filter(x=>x.score===0);
   const unavailable=rows.filter(x=>x.score==null);
   const orderedRows=[...positive,...negative,...neutral,...unavailable];
