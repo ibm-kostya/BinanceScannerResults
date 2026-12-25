@@ -187,7 +187,7 @@ function calc(symbol,candles,ticker,premium){
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
@@ -208,7 +208,7 @@ async function scan(){
      const raw=await get('/fapi/v1/klines?symbol='+encodeURIComponent(x.symbol)+'&interval=1m&limit=25');
      const now=Date.now();
      const candles=raw.filter(k=>Array.isArray(k)&&Number(k[6])+1<=now)
-      .slice(-20).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),tradeCount:Number(k[8]),buyQuote:Number(k[10])}))
+      .slice(-20).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),buyQuote:Number(k[10])}))
       .filter(k=>k.end>k.start&&k.close>0&&Number.isFinite(k.quoteVolume)&&Number.isFinite(k.buyQuote));
      if(candles.length<19)throw new Error('закрытых свечей: '+candles.length);
      rows.push(calc(x.symbol,candles,x.t,x.p));ok++;
