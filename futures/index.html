@@ -238,7 +238,7 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:CONCURRENCY},worker));
-  // Оставляем только монеты с «Объём % 1» >= 0; отсутствующие значения исключаем.
+  // Оставляем только монеты с «Объём % 1» строго > 0; отсутствующие значения исключаем.
   const volume1FilteredRows=rows.filter(x=>{
    const v=x.volume1;
    return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>0;
@@ -311,18 +311,19 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
- // Жёсткий фильтр перед каждым отображением: «Объём % 1» должен быть >= 0.
+ // Жёсткий фильтр перед каждым отображением: «Объём % 1» должен быть строго > 0.
  // Пустые и некорректные значения также исключаются.
  const volume1=x=>{
   const v=x.volume1;
   return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
  };
  rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>0);
- // Сортировка строк по «Объём % 1»: от большего к меньшему.
+ // Сортировка только по первому столбцу «Покупки−продажи 1»: от большего к меньшему.
  rows=rows.slice().sort((a,b)=>{
-  const av=volume1(a),bv=volume1(b);
-  if(av===null)return bv===null?String(a.ticker).localeCompare(String(b.ticker)):1;
-  if(bv===null)return -1;
+  const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
+  const af=Number.isFinite(av),bf=Number.isFinite(bv);
+  if(!af)return bf?1:String(a.ticker).localeCompare(String(b.ticker));
+  if(!bf)return -1;
   return bv-av||String(a.ticker).localeCompare(String(b.ticker));
  });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
