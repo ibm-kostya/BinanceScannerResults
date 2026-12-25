@@ -318,7 +318,14 @@ function render(rows,preserveScroll=false){
   return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
  };
  rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>0);
-  // Сортировка по покупкам−продажам временно отключена.
+ // Сортировка только по первому столбцу «Покупки−продажи 1»: от большего к меньшему.
+ rows=rows.slice().sort((a,b)=>{
+  const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
+  const af=Number.isFinite(av),bf=Number.isFinite(bv);
+  if(!af)return bf?1:String(a.ticker).localeCompare(String(b.ticker));
+  if(!bf)return -1;
+  return bv-av||String(a.ticker).localeCompare(String(b.ticker));
+ });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
