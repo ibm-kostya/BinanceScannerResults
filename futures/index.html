@@ -132,6 +132,13 @@ td:nth-child(28){
 .divider td{
  border-top:3px solid #fff;
 }
+.divider-row td{
+ height:5px !important;
+ min-height:5px !important;
+ padding:0 !important;
+ background:#ffd400 !important;
+ border:0 !important;
+}
 
 tr:hover td{
  filter:brightness(1.16);
@@ -295,7 +302,7 @@ function render(rows){
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
- visible.forEach((x,i)=>{const divider=i===positiveCount?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+fmtCell(v,j+1)+'</td>').join('')+'</tr>';});
+  visible.forEach((x,i)=>{if(i===positiveCount&&positiveCount>0&&negativeCount>0)out+='<tr class="divider-row"><td colspan="'+labels.length+'" style="height:5px;padding:0;background:#ffd400;border:0;line-height:0;font-size:0"></td></tr>';out+='<tr><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+fmtCell(v,j+1)+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(10)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
