@@ -300,13 +300,17 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
+ // Единственная сортировка строк: первый столбец блока объёма (Объём % 1), по убыванию.
+ // 24h change остаётся только отображаемым значением.
+ const volume1=x=>{
+  const v=x.volumeChanges&&x.volumeChanges[0];
+  return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
+ };
  rows=rows.slice().sort((a,b)=>{
-  const ax=a.volumeChanges&&a.volumeChanges[0],bx=b.volumeChanges&&b.volumeChanges[0];
-  const af=ax!==null&&ax!==undefined&&Number.isFinite(Number(ax));
-  const bf=bx!==null&&bx!==undefined&&Number.isFinite(Number(bx));
-  if(!af)return bf?1:0;
-  if(!bf)return -1;
-  return Number(bx)-Number(ax);
+  const av=volume1(a),bv=volume1(b);
+  if(av===null)return bv===null?String(a.ticker).localeCompare(String(b.ticker)):1;
+  if(bv===null)return -1;
+  return bv-av||String(a.ticker).localeCompare(String(b.ticker));
  });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
