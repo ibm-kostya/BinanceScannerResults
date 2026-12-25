@@ -152,7 +152,7 @@ tr:hover td{
 (()=> {
 'use strict';
 const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision';
-const MAX=100, CONCURRENCY=6, AUTO_REFRESH_MS=0;
+const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
@@ -215,7 +215,7 @@ async function scan(){
   const contracts=exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT')
    .map(s=>({symbol:s.symbol,t:tickerMap.get(s.symbol),p:premiumMap.get(s.symbol)}))
    .filter(x=>x.t&&x.p&&Number(x.t.lastPrice)>0&&Number(x.t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume)).slice(0,MAX);
+   .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume));
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
   $('status').textContent='Контрактов: '+contracts.length+'. Загружаю 20 последних закрытых 1m свечей по каждому…';
   let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
@@ -307,7 +307,7 @@ async function scan(){
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
  // Keep the 100 highest-volume contracts, then sort ONLY by the newest volume-growth value.
- rows=rows.slice().sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h)).slice(0,100);
+ rows=rows.filter(x=>Array.isArray(x.volumeChanges)&&x.volumeChanges.length===6&&x.volumeChanges.every(v=>Number.isFinite(v)&&v>0));
  rows.sort((a,b)=>{const av=Number(a.volumeValues&&a.volumeValues[0]),bv=Number(b.volumeValues&&b.volumeValues[0]);const af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return bv-av;});
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
