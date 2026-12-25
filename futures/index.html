@@ -305,8 +305,9 @@ async function scan(){
 }
 function render(rows,preserveScroll=false){
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
- // Show the 50 contracts with the highest 24h USDT volume.
+ // Keep the 100 highest-volume contracts, then sort ONLY by the newest volume-growth value.
  rows=rows.slice().sort((a,b)=>Number(b.quoteVolume24h)-Number(a.quoteVolume24h)).slice(0,100);
+ rows.sort((a,b)=>{const av=Number(a.volumeChanges&&a.volumeChanges[0]),bv=Number(b.volumeChanges&&b.volumeChanges[0]);const af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return bv-av;});
  lastVisibleRows=rows;
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
