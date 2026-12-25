@@ -204,7 +204,7 @@ function calc(symbol,candles,ticker,premium){
  quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,pressure,cvd,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
- if(busy)return;busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
+ if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
  $('status').textContent='Получаю список контрактов, тикеры и funding…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
   const [exchange,tickers,premiums]=await Promise.all([get('/fapi/v1/exchangeInfo'),get('/fapi/v1/ticker/24hr'),get('/fapi/v1/premiumIndex')]);
@@ -264,10 +264,12 @@ async function scan(){
   lastRows=orderedRows;render(orderedRows);
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
-  $('status').textContent='Готово: '+ok+'/'+contracts.length+' контрактов · ошибок '+errors+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
+  $('status').textContent='Готово: '+ok+'/'+contracts.length+' контрактов · ошибок '+errors+' · Время выполнения: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
+  const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
-  $('status').textContent='Ошибка подключения: '+e.message+'. Если здесь HTTP 451 — Binance блокирует и ваш браузерный IP; если Failed to fetch — возможна CORS/сетевая блокировка.';
+  $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Если здесь HTTP 451 — Binance блокирует и ваш браузерный IP; если Failed to fetch — возможна CORS/сетевая блокировка.';
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Обновить сейчас'}
 }
