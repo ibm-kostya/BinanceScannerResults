@@ -313,8 +313,8 @@ function render(rows,preserveScroll=false){
  // Separate price-only ranking: average of six price changes. Fibonacci remains untouched.
  rows=rows.slice().sort((a,b)=>{
   const av=a.priceMean6,bv=b.priceMean6;
-  const ag=Number.isFinite(av)?(av<0?0:av===0?1:2):3;
-  const bg=Number.isFinite(bv)?(bv<0?0:bv===0?1:2):3;
+  const ag=Number.isFinite(av)?(av>0?0:av===0?1:2):3;
+  const bg=Number.isFinite(bv)?(bv>0?0:bv===0?1:2):3;
   if(ag!==bg)return ag-bg;
   if(ag===0)return Math.abs(av)-Math.abs(bv);
   if(ag===2)return Math.abs(bv)-Math.abs(av);
@@ -324,7 +324,7 @@ function render(rows,preserveScroll=false){
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
- const priceDivider=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6<=0).length;
+ const priceDivider=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>=0).length;
  const hasPriceGrowth=rows.some(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0);
  const hasPriceFall=rows.some(x=>Number.isFinite(x.priceMean6)&&x.priceMean6<0);
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · до 40 пар']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
