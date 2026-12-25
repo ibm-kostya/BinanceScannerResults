@@ -235,6 +235,8 @@ async function scan(){
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
   const positiveBooks=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h>0).sort((a,b)=>b.change24h-a.change24h).slice(0,20);
   const negativeBooks=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h<0).sort((a,b)=>a.change24h-b.change24h).slice(0,20);
+  positiveBooks.forEach(x=>x.bookGroup='ТОП-20 РОСТ');
+  negativeBooks.forEach(x=>x.bookGroup='ТОП-20 ПАДЕНИЕ');
   const bookCandidates=[...positiveBooks,...negativeBooks];
   let bookDone=0,bookErrors=0;
   let bookCursor=0;
@@ -256,6 +258,7 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:5},bookWorker));
+  const bookOk=bookCandidates.length-bookErrors;
   const positive=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h>0)
     .sort((a,b)=>a.change24h-b.change24h);
   const negative=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h<0)
@@ -273,7 +276,7 @@ async function scan(){
   $('meta').textContent='Сканирование не выполнено';
   $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Если здесь HTTP 451 — Binance блокирует и ваш браузерный IP; если Failed to fetch — возможна CORS/сетевая блокировка.';
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
- }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Обновить сейчас'}
+ }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows){
  // Enforce the requested 24h ordering at the final display stage too.
@@ -288,14 +291,14 @@ function render(rows){
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','1000 уровней × 40']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),...Array.from({length:6},(_,i)=>'CVD USDT '+(i+1))];
- const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),...(x.cvd||Array(6).fill(null))];
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),...Array.from({length:6},(_,i)=>'CVD USDT '+(i+1)),'Отбор стакана'];
+ const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),...(x.cvd||Array(6).fill(null)),x.bookGroup||'—'];
  const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+fmtCell(v,j+1)+'</td>').join('')+'</tr>';});
+  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(10)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
