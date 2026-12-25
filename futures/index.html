@@ -238,8 +238,8 @@ async function scan(){
   await Promise.all(Array.from({length:CONCURRENCY},worker));
   // Keep the exact Spot layout: strongest 20 positive and strongest 20 negative around the center.
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
-  const positiveBooks=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h>0).sort((a,b)=>b.change24h-a.change24h).slice(0,20);
-  const negativeBooks=rows.filter(x=>Number.isFinite(x.change24h)&&x.change24h<0).sort((a,b)=>a.change24h-b.change24h).slice(0,20);
+  const positiveBooks=rows.filter(x=>Number.isFinite(x.score)&&x.score>0).sort((a,b)=>b.score-a.score).slice(0,20);
+  const negativeBooks=rows.filter(x=>Number.isFinite(x.score)&&x.score<0).sort((a,b)=>a.score-b.score).slice(0,20);
   positiveBooks.forEach(x=>x.bookGroup='ТОП-20 РОСТ');
   negativeBooks.forEach(x=>x.bookGroup='ТОП-20 ПАДЕНИЕ');
   const bookCandidates=[...positiveBooks,...negativeBooks];
