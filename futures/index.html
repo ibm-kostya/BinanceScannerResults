@@ -241,7 +241,7 @@ async function scan(){
   // Оставляем только монеты с «Объём % 1» >= 0; отсутствующие значения исключаем.
   const volume1FilteredRows=rows.filter(x=>{
    const v=x.volume1;
-   return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+   return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>0;
   });
   rows.length=0;
   rows.push(...volume1FilteredRows);
@@ -317,7 +317,7 @@ function render(rows,preserveScroll=false){
   const v=x.volume1;
   return v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
  };
- rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>=0);
+ rows=rows.filter(x=>volume1(x)!==null&&volume1(x)>0);
  // Единственная сортировка строк: «Объём % 1», от большего к меньшему.
  // 24h change остаётся только отображаемым значением.
  rows=rows.slice().sort((a,b)=>{
