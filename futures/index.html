@@ -96,7 +96,7 @@ th:nth-child(3),td:nth-child(3){
 }
 
 /* Числовые столбцы */
-th:nth-child(n+4):nth-child(-n+33),
+th:nth-child(n+4):nth-child(-n+39),
 td:nth-child(n+4):nth-child(-n+33){
  width:52px;
  min-width:52px;
@@ -115,7 +115,7 @@ td:nth-child(n+16):nth-child(-n+21){
 }
 
 /* Чёткие белые разделители поверх градиента:
-   цена | объём | стакан | покупки/продажи */
+   цена | стакан | объём | сделки | ликвидации | покупки/продажи */
 th:nth-child(4),
 td:nth-child(4),
 th:nth-child(10),
@@ -125,7 +125,9 @@ td:nth-child(16),
 th:nth-child(22),
 td:nth-child(22),
 th:nth-child(28),
-td:nth-child(28){
+td:nth-child(28),
+th:nth-child(34),
+td:nth-child(34){
  border-left:3px solid #fff !important;
 }
 
@@ -149,7 +151,8 @@ tr:hover td{
 </style></head><body>
 <h1>Binance Futures — 6 значений от минутного центра</h1>
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
-<div class="meta" id="meta">Сканер на паузе. Запросы к Binance не выполняются.</div>
+<div class="meta" id="meta">Сканер на паузе. Запросы REST к Binance не выполняются.</div>
+<div class="meta" id="liqstatus">Поток ликвидаций: подключение…</div>
 <div class="stats" id="stats"></div>
 <div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
@@ -161,7 +164,10 @@ const MAX=526, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
-let busy=false, timer=null, lastRows=[];
+let busy=false, timer=null, lastRows=[], lastVisibleRows=[];
+const LIQ_WINDOWS=WINDOWS.slice(1);
+const liquidationEvents=new Map();
+const liquidationStarted=Date.now();
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
 async function get(path){
  const r=await fetch(API+path,{cache:'no-store',mode:'cors'});
@@ -188,6 +194,33 @@ function averageVolume(candles,minutes,field){
   return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
+function liquidationRates(symbol,now=Date.now()){
+ const events=liquidationEvents.get(symbol);
+ return LIQ_WINDOWS.map(minutes=>{
+  if(now-liquidationStarted<minutes*60000)return null;
+  const start=now-minutes*60000;let total=0;
+  if(events)for(const e of events.values())if(e.time>=start&&e.time<=now)total+=e.usdt;
+  return total/minutes;
+ });
+}
+function connectLiquidationStream(){
+ if(!('WebSocket' in window)){ $('liqstatus').textContent='Поток ликвидаций недоступен в этом браузере';return; }
+ try{
+  const ws=new WebSocket('wss://fstream.binance.com/ws/!forceOrder@arr');
+  ws.onopen=()=>{$('liqstatus').textContent='Поток ликвидаций подключён · накопление временных окон началось';};
+  ws.onmessage=event=>{try{
+   const data=JSON.parse(event.data),o=data.o;if(!o||o.S!=='SELL')return;
+   const symbol=o.s,id=String(o.i||o.ap+'_'+o.z+'_'+(data.E||Date.now()));
+   const usdt=Number(o.ap)*Number(o.z),time=Number(data.E)||Date.now();
+   if(!symbol||!Number.isFinite(usdt)||usdt<=0)return;
+   let map=liquidationEvents.get(symbol);if(!map){map=new Map();liquidationEvents.set(symbol,map);}
+   map.set(id,{time,usdt});const cutoff=Date.now()-25*60000;
+   for(const [key,e] of map)if(e.time<cutoff)map.delete(key);
+  }catch(_){}};
+  ws.onerror=()=>{$('liqstatus').textContent='Поток ликвидаций: ошибка соединения';};
+  ws.onclose=()=>{$('liqstatus').textContent='Поток ликвидаций отключён · переподключение…';setTimeout(connectLiquidationStream,5000);};
+ }catch(e){$('liqstatus').textContent='Поток ликвидаций недоступен: '+e.message;}
+}
 function calc(symbol,candles,ticker,premium){
  const prices=WINDOWS.map(w=>average(candles,w,'close'));
  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
@@ -197,12 +230,13 @@ function calc(symbol,candles,ticker,premium){
  const volumeChanges=volumes.slice(1).map(v=>volumes[0]&&v?(volumes[0]-v)/v*100:null);
  const tradeChanges=trades.slice(1).map(v=>trades[0]&&v?(trades[0]-v)/v*100:null);
  const pressure=buys.map((v,i)=>volumes[i]>0?(2*v-volumes[i])/volumes[i]*100:null).slice(1);
+  const liquidationChanges=liquidationRates(symbol);
  const score=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+v*FIB[i],0):null;
   const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,liquidationChanges,pressure,score,totalActivity6,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
@@ -281,7 +315,8 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
-function render(rows){
+function render(rows,preserveScroll=false){
+ const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
  // Enforce the requested 24h ordering at the final display stage too.
  rows=rows.slice().sort((a,b)=>{
   const av=Number(a.change24h),bv=Number(b.change24h);
@@ -289,22 +324,27 @@ function render(rows){
   const bg=Number.isFinite(bv)?(bv>0?0:bv<0?1:2):3;
   return ag-bg||(ag===0||ag===1?av-bv:0);
  });
+ lastVisibleRows=rows;
+ rows.forEach(x=>x.liquidationChanges=liquidationRates(x.symbol));
  const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
  $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','1000 уровней × 40']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Сделки/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
- const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
- const scales=Array.from({length:32},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Сделки/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Ликвидации лонгов USDT/мин '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
+ const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(6).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.liquidationChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),x.bookGroup||'—'];
+ const scales=Array.from({length:38},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j===2?5:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===32?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
+  visible.forEach((x,i)=>{const divider=i===positiveCount&&positiveCount>0&&negativeCount>0?'divider':'';out+='<tr class="'+divider+'"><td>'+x.ticker+'</td>'+vals(x).map((v,j)=>'<td style="background:'+colorFor(v,j)+';color:#fff">'+(j===38?(v||'—'):fmtCell(v,j+1))+'</td>').join('')+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const divider=document.querySelector('#tbl tbody tr.divider');if(divider)wrap.scrollTop=Math.max(0,divider.offsetTop-(wrap.clientHeight-divider.offsetHeight)/2);const vertical=document.querySelector('#tbl thead th:nth-child(28)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
+// Public liquidation market-data stream; REST scanning remains manual.
+connectLiquidationStream();
+setInterval(()=>{if(!lastVisibleRows.length)return;render(lastVisibleRows,true);const minutes=Math.floor((Date.now()-liquidationStarted)/60000);$('liqstatus').textContent='Поток ликвидаций подключён · накоплено '+minutes+' мин · снимки Binance, не полный поток всех исполнений';},5000);
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
 })();
