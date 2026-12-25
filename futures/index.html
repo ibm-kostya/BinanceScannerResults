@@ -239,10 +239,8 @@ async function scan(){
   // Сначала топ-100 по фактическому среднему минутному объёму (USDT/мин).
   rows.sort((a,b)=>(Number(b.volumeValues&&b.volumeValues[0])||0)-(Number(a.volumeValues&&a.volumeValues[0])||0));
   rows.splice(100);
-  // Затем оставляем только положительный «Объём % 1».
-  const beforeVolume1Filter=rows.length;
-  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  $('status').textContent='Топ-100 по минутному объёму; положительный Объём % 1: '+rows.length+'/'+beforeVolume1Filter;
+  // Оставляем только топ-100 по фактическому минутному объёму. Без фильтра по «Объём % 1».
+  $('status').textContent='Топ-100 по фактическому минутному объёму: '+rows.length;
   // Keep the exact Spot layout: strongest 20 positive and strongest 20 negative around the center.
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
   const positiveBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0).sort((a,b)=>b.priceMean6-a.priceMean6).slice(0,20);
