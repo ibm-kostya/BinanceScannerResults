@@ -173,7 +173,7 @@ function average(candles,minutes,field){
  for(const c of candles){const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));if(overlap){covered+=overlap;sum+=c[field]*overlap}}
  return covered>=minutes*60000*.995&&covered>0?sum/covered:null;
 }
-function sumVolume(candles,minutes,field){
+function averageVolume(candles,minutes,field){
   const end=candles[candles.length-1].end,start=end-minutes*60000;
   let covered=0,total=0;
   for(const c of candles){
@@ -185,15 +185,14 @@ function sumVolume(candles,minutes,field){
    covered+=overlap;
    total+=c[field]*fraction;
   }
-  // Возвращаем именно сумму объёма за окно, а не средний объём в минуту.
-  return covered>=minutes*60000*.995&&covered>0?total:null;
+  return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function calc(symbol,candles,ticker,premium){
  const prices=WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=WINDOWS.map(w=>sumVolume(candles,w,'quoteVolume'));
- const trades=WINDOWS.map(w=>sumVolume(candles,w,'tradeCount'));
- const buys=WINDOWS.map(w=>sumVolume(candles,w,'buyQuote'));
+ const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+ const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
+ const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
  const center=prices[0], priceChanges=prices.slice(1).map(v=>center&&v?(center-v)/v*100:null);
  const volumeValues=volumes.slice(1);
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
