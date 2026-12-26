@@ -241,7 +241,10 @@ async function scan(){
   // Сначала выбран топ-100 по 24-часовому quoteVolume. Затем оставляем только положительный «Объём % 1».
   const beforeVolume1Filter=rows.length;
   rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  // После фильтра volume1 > 0 сортируем все оставшиеся монеты по покупкам.
+  // Дополнительный фильтр: оставляем только монеты с положительным Trade Count % 1.
+  const beforeTradeCountFilter=rows.length;
+  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.tradeChanges&&row.tradeChanges[0])&&row.tradeChanges[0]>0));
+  // После фильтров volume1 > 0 и Trade Count % 1 > 0 сортируем все оставшиеся монеты по покупкам.
   // Стаканы Futures и Spot рассчитываются для каждой оставшейся монеты без лимита по количеству.
   const bookCandidates=rows.slice().sort((a,b)=>{
    const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
@@ -301,7 +304,7 @@ async function scan(){
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · свечи '+ok+'/'+contracts.length+' · после volume1 > 0: '+rows.length+' · ошибок '+errors+' · Время: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · свечи '+ok+'/'+contracts.length+' · после volume1 > 0: '+beforeVolume1Filter+' · после Trade Count % 1 > 0: '+rows.length+' · ошибок '+errors+' · Время: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
