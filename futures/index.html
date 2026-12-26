@@ -51,11 +51,13 @@ h1{
 
 .tablewrap{
  display:none;
+ position:relative;
+ isolation:isolate;
  width:100%;
  max-width:100%;
- overflow-x:auto;
- overflow-y:visible;
+ overflow:auto;
  -webkit-overflow-scrolling:touch;
+ overscroll-behavior-x:contain;
  scrollbar-width:none;
  -ms-overflow-style:none;
  max-height:none;
@@ -98,21 +100,25 @@ th{
  color:#fff;
 }
 
-/* Закрепляем два левых столбца при горизонтальной прокрутке. */
+/* Два закреплённых столбца: фиксированные ширины и единая точка отсчёта. */
 th:first-child,td:first-child{
+ position:-webkit-sticky;
  position:sticky;
  left:0;
- z-index:7;
+ z-index:12;
  background:#202832;
+ background-clip:padding-box;
 }
 td:first-child{background:#1b222b;}
 th:nth-child(2),td:nth-child(2){
+ position:-webkit-sticky;
  position:sticky;
  left:var(--ticker-column-width,90px);
- z-index:8;
+ z-index:11;
+ background-clip:padding-box;
  box-shadow:inset -5px 0 0 #fff !important;
 }
-th:first-child,th:nth-child(2){z-index:10;}
+th:first-child,th:nth-child(2){z-index:15;}
 
 /* Обычные, незакреплённые первые три столбца */
 :root{--ticker-column-width:90px;}
@@ -173,7 +179,7 @@ tr:hover td{
 @media (max-width: 700px){
  body{padding:8px}
  :root{--ticker-column-width:90px;}
- .tablewrap{max-height:none;overflow-x:auto;overflow-y:visible;overscroll-behavior-x:contain;touch-action:pan-x pan-y pinch-zoom}
+ .tablewrap{max-height:none;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
 }
 
 </style></head><body>
