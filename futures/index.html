@@ -293,7 +293,6 @@ async function scan(){
   // Keep the 24h change as data only. Final row order is controlled exclusively
   // by the first minute-volume percentage column inside render().
   lastRows=rows;
-  const visibleBookRows=rows.filter(x=>x.bookGroup==='ТОП-20 РОСТ'||x.bookGroup==='ТОП-20 ПАДЕНИЕ');
   render(rows);
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
