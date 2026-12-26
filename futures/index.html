@@ -48,18 +48,12 @@ h1{
 .tablewrap{
  display:block;
  position:relative;
- isolation:isolate;
- width:100%;
- max-width:100%;
- overflow-x:auto;
- overflow-y:hidden;
+ width:max-content;
+ min-width:100%;
+ max-width:none;
+ overflow:visible;
  height:auto;
  max-height:none;
- -webkit-overflow-scrolling:touch;
- overscroll-behavior-x:contain;
- touch-action:pan-x pan-y pinch-zoom;
- scrollbar-width:none;
- -ms-overflow-style:none;
  border:1px solid #303a45;
 }
 .tablewrap::-webkit-scrollbar{display:none;width:0;height:0;}
@@ -89,33 +83,13 @@ td{
  border-right:1px solid rgba(8,12,17,.75);
 }
 
-/* Закреплена только строка заголовков сверху */
+/* Заголовки не закреплены: страница прокручивается целиком. */
 th{
- position:sticky;
- top:0;
  background:#202832;
- z-index:5;
  color:#fff;
 }
 
-/* Закреплённые первые два столбца при горизонтальной прокрутке. */
-th:first-child,td:first-child{
- position:-webkit-sticky;
- position:sticky;
- left:0;
- z-index:8;
- background:#202832;
-}
-td:first-child{background:#1b222b;}
-th:nth-child(2),td:nth-child(2){
- position:-webkit-sticky;
- position:sticky;
- left:90px;
- z-index:9;
- background-color:#202832 !important;
- box-shadow:inset -5px 0 0 #fff;
-}
-th:first-child,th:nth-child(2){z-index:12;}
+/* Первые два столбца не закреплены: ничто не удерживает экран при движении. */
 
 /* Ширина первых трёх столбцов */
 th:first-child,td:first-child{
@@ -173,7 +147,6 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{max-height:none;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x pan-y pinch-zoom}
 }
 
 </style></head><body>
@@ -353,7 +326,7 @@ function render(rows,preserveScroll=false){
   if(!bf)return -1;
   return bv-av;
  });
- const wrapBefore=$('tablewrap'),savedLeft=wrapBefore?wrapBefore.scrollLeft:0,savedTop=wrapBefore?wrapBefore.scrollTop:0;
+ 
 
  lastVisibleRows=rows;
  $('stats').innerHTML='';
@@ -375,19 +348,8 @@ function render(rows,preserveScroll=false){
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j===0?colorFor(v,0):j>=1&&j<=6?colorForPrice(v):colorFor(v,j);const bgStyle=j===0?'background-color:'+bg+';background-image:linear-gradient(90deg,'+bg+' 0%,'+bg+' 72%,#1b222b 100%);box-shadow:inset -5px 0 0 #fff;':'background:'+bg+';';return '<td style="'+bgStyle+'color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- fitTableToScreen();
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;fitTableToScreen();});
-}
-// Масштабируем всю таблицу по ширине экрана, чтобы одновременно видеть все 44 столбца.
-function fitTableToScreen(){
- const wrap=$('tablewrap'),table=$('tbl');
- if(!wrap||!table)return;
- table.style.zoom='1';
- const naturalWidth=table.scrollWidth||2300;
- table.style.zoom=String(Math.min(1,wrap.clientWidth/naturalWidth));
-}
-window.addEventListener('resize',fitTableToScreen);
 
+}
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
 
