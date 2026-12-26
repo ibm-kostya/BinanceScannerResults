@@ -112,9 +112,17 @@ td:nth-child(n+3):nth-child(-n+44){
  text-align:center;
 }
 
-/* Чёткие разделители между блоками: ровно 3 px справа от каждого блока. */
-th:first-child,td:first-child{
- border-right:1px solid rgba(8,12,17,.75) !important;
+/* Белые боковые линии блоков: границы выставлены по реальным группам столбцов.
+   Цена 3–8, Futures 9–14, Spot 15–20, Объём 21–26,
+   Trade Count 27–32, Покупки−продажи 33–38, Fibonacci 39–44. */
+th:nth-child(3),td:nth-child(3),
+th:nth-child(9),td:nth-child(9),
+th:nth-child(15),td:nth-child(15),
+th:nth-child(21),td:nth-child(21),
+th:nth-child(27),td:nth-child(27),
+th:nth-child(33),td:nth-child(33),
+th:nth-child(39),td:nth-child(39){
+ border-left:3px solid #fff !important;
 }
 th:nth-child(8),td:nth-child(8),
 th:nth-child(14),td:nth-child(14),
@@ -124,15 +132,6 @@ th:nth-child(32),td:nth-child(32),
 th:nth-child(38),td:nth-child(38),
 th:nth-child(44),td:nth-child(44){
  border-right:3px solid #fff !important;
-}
-th:nth-child(3),td:nth-child(3),
-th:nth-child(9),td:nth-child(9),
-th:nth-child(15),td:nth-child(15),
-th:nth-child(21),td:nth-child(21),
-th:nth-child(27),td:nth-child(27),
-th:nth-child(33),td:nth-child(33),
-th:nth-child(39),td:nth-child(39){
- border-left:0 !important;
 }
 
 tr:hover td{
