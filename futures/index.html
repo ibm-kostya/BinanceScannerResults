@@ -357,7 +357,7 @@ function render(rows,preserveScroll=false){
   if(!bf)return -1;
   return bv-av;
  });
- const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
+ const wrapBefore=$('tablewrap'),savedLeft=wrapBefore?wrapBefore.scrollLeft:0,savedTop=wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
  $('stats').innerHTML='';
@@ -379,7 +379,7 @@ function render(rows,preserveScroll=false){
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=6?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=0;wrap.scrollTop=savedTop;return;}wrap.scrollLeft=0;});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
