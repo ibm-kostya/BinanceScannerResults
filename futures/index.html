@@ -344,5 +344,7 @@ function render(rows,preserveScroll=false){
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
+// Один автоматический запуск при открытии страницы; повторные запуски — кнопкой.
+scan();
 })();
 </script></body></html>
