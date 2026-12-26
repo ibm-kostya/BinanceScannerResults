@@ -156,7 +156,7 @@ const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
 const $=id=>document.getElementById(id);
-let busy=false, timer=null, lastRows=[], lastVisibleRows=[];
+let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
 async function get(path){
  const r=await fetch(API+path,{cache:'no-store',mode:'cors'});
@@ -214,14 +214,16 @@ async function scan(){
   const eligibleSymbols=new Set(exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT').map(s=>s.symbol));
   const premiumMap=new Map(premiums.map(x=>[x.symbol,x]));
   // Сначала выбираем топ-100 USDT perpetual по 24-часовому quoteVolume Binance.
-  const contracts=tickers
+  // Жёстко ограничиваем universe: только 100 крупнейших USDT perpetual по quoteVolume за 24 часа.
+  const contracts=Array.from(new Map(tickers
    .filter(t=>eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
-   .map(t=>({symbol:t.symbol,t,p:premiumMap.get(t.symbol)}))
-   .filter(x=>x.p)
+   .map(t=>[t.symbol,{symbol:t.symbol,t,p:premiumMap.get(t.symbol)}])
+   .filter(([,x])=>x.p)).values())
    .sort((a,b)=>Number(b.t.quoteVolume)-Number(a.t.quoteVolume))
    .slice(0,100);
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
-  $('status').textContent='Контрактов: '+contracts.length+'. Загружаю свечи…';
+  contractsCount=contracts.length;
+  $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+'. Загружаю свечи…';
   let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
   async function worker(){
    while(true){const idx=cursor++;if(idx>=contracts.length)return;const x=contracts[idx];
@@ -296,7 +298,7 @@ async function scan(){
   const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: '+ok+'/'+contracts.length+' контрактов · ошибок '+errors+' · Время выполнения: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · свечи '+ok+'/'+contracts.length+' · после volume1 > 0: '+rows.length+' · ошибок '+errors+' · Время: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
@@ -319,7 +321,7 @@ function render(rows,preserveScroll=false){
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
- $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · все прошедшие фильтр']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
+ $('stats').innerHTML=[['ТОП-100 · 24ч объём',contractsCount],['После volume1 > 0',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · все прошедшие фильтр']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
  const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return Math.abs(av)-Math.abs(bv);});
