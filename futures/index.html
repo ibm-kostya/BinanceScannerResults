@@ -45,26 +45,12 @@ h1{
  color:#fff;
 }
 
-.tablewrap{
- display:block;
- position:relative;
- width:max-content;
- min-width:100%;
- max-width:none;
- overflow:visible;
- height:auto;
- max-height:none;
- border:1px solid #303a45;
-}
-.tablewrap::-webkit-scrollbar{display:none;width:0;height:0;}
-
 table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2300px;
- min-width:100%;
- table-layout:fixed;
+ width:max-content;
+ table-layout:auto;
 }
 
 th,td{
@@ -154,7 +140,7 @@ tr:hover td{
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
 <div class="meta" id="meta">Сканер на паузе. Запросы REST к Binance не выполняются.</div>
 <div class="stats" id="stats"></div>
-<div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
+<table id="tbl"></table>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
 <script>
 (()=> {
