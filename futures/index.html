@@ -113,10 +113,16 @@ td:nth-child(n+3):nth-child(-n+44){
 }
 
 /* Явный белый разделитель между «24ч %» (столбец 2) и блоком «Цена» (столбцы 3–8). */
+/* Добавленная отдельная белая линия справа от столбца «24ч %». */
+#tbl th:nth-child(2),
+#tbl td:nth-child(2){
+ border-right:3px solid #fff !important;
+}
+
+/* Сохраняем существующую границу слева от блока «Цена». */
 #tbl th:nth-child(3),
 #tbl td:nth-child(3){
- border-left:4px solid #fff !important;
- box-shadow:inset 4px 0 0 #fff !important;
+ border-left:3px solid #fff !important;
 }
 
 /* Белые боковые линии блоков: границы выставлены по реальным группам столбцов.
