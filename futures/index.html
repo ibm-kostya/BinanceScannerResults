@@ -51,10 +51,17 @@ h1{
 
 .tablewrap{
  display:none;
- overflow:visible;
+ width:100%;
+ max-width:100%;
+ overflow-x:auto;
+ overflow-y:visible;
+ -webkit-overflow-scrolling:touch;
+ scrollbar-width:none;
+ -ms-overflow-style:none;
  max-height:none;
  border:1px solid #303a45;
 }
+.tablewrap::-webkit-scrollbar{display:none;width:0;height:0;}
 .tablewrap.has-rows{display:block;}
 
 table{
@@ -101,17 +108,18 @@ th:first-child,td:first-child{
 td:first-child{background:#1b222b;}
 th:nth-child(2),td:nth-child(2){
  position:sticky;
- left:90px;
- z-index:7;
+ left:var(--ticker-column-width,90px);
+ z-index:8;
  box-shadow:inset -5px 0 0 #fff !important;
 }
 th:first-child,th:nth-child(2){z-index:10;}
 
 /* Обычные, незакреплённые первые три столбца */
+:root{--ticker-column-width:90px;}
 th:first-child,td:first-child{
- width:90px;
- min-width:90px;
- max-width:90px;
+ width:var(--ticker-column-width);
+ min-width:var(--ticker-column-width);
+ max-width:var(--ticker-column-width);
  text-align:left;
 }
 
@@ -164,7 +172,8 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{max-height:none;overflow:visible;overscroll-behavior:auto;touch-action:pan-x pan-y pinch-zoom}
+ :root{--ticker-column-width:90px;}
+ .tablewrap{max-height:none;overflow-x:auto;overflow-y:visible;overscroll-behavior-x:contain;touch-action:pan-x pan-y pinch-zoom}
 }
 
 </style></head><body>
