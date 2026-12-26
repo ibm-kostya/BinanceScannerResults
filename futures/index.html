@@ -239,18 +239,23 @@ async function scan(){
   // Сначала выбран топ-100 по 24-часовому quoteVolume. Затем оставляем только положительный «Объём % 1».
   const beforeVolume1Filter=rows.length;
   rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  // Рассчитываем Futures и Spot стаканы для ВСЕХ строк, оставшихся после фильтров.
+  // Стаканы считаем только для ТОП-20 роста и ТОП-20 падения среди прошедших фильтры.
   for(const row of rows){
    row.orderBookChanges=[null,null,null,null,null,null];
    row.spotOrderBookChanges=[null,null,null,null,null,null];
-   row.bookGroup='ВСЕ';
+   row.bookGroup='—';
   }
+  const positiveBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0).sort((a,b)=>b.priceMean6-a.priceMean6).slice(0,20);
+  const negativeBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6<0).sort((a,b)=>a.priceMean6-b.priceMean6).slice(0,20);
+  positiveBooks.forEach(x=>x.bookGroup='ТОП-20 РОСТ');
+  negativeBooks.forEach(x=>x.bookGroup='ТОП-20 ПАДЕНИЕ');
+  const bookCandidates=[...positiveBooks,...negativeBooks];
   let bookDone=0,bookErrors=0,spotBookDone=0,spotBookErrors=0;
   let bookCursor=0;
   async function bookWorker(){
    while(true){
-    const i=bookCursor++;if(i>=rows.length)return;
-    const row=rows[i];
+    const i=bookCursor++;if(i>=bookCandidates.length)return;
+    const row=bookCandidates[i];
     try{
      const book=await get('/fapi/v1/depth?symbol='+encodeURIComponent(row.symbol)+'&limit=1000');
      const bids=(book.bids||[]).slice(0,1000).map(x=>Number(x[0]));
@@ -261,15 +266,15 @@ async function scan(){
      row.orderBookChanges=means.slice(0,6).map((v,j)=>v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
     }catch(e){bookErrors++;row.orderBookChanges=[null,null,null,null,null,null];}
     bookDone++;
-    $('status').textContent='Стаканы Futures 1000 уровней: '+bookDone+'/'+rows.length+' · ошибок '+bookErrors;
+    $('status').textContent='Стаканы Futures: '+bookDone+'/'+bookCandidates.length+' · ошибок '+bookErrors;
    }
   }
   await Promise.all(Array.from({length:5},bookWorker));
   let spotBookCursor=0;
   async function spotBookWorker(){
    while(true){
-    const i=spotBookCursor++;if(i>=rows.length)return;
-    const row=rows[i];
+    const i=spotBookCursor++;if(i>=bookCandidates.length)return;
+    const row=bookCandidates[i];
     try{
      const book=await getSpotDepth(row.symbol);
      const bids=(book.bids||[]).slice(0,1000).map(x=>Number(x[0]));
@@ -280,7 +285,7 @@ async function scan(){
      row.spotOrderBookChanges=means.slice(0,6).map((v,j)=>v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
     }catch(e){spotBookErrors++;row.spotOrderBookChanges=[null,null,null,null,null,null];}
     spotBookDone++;
-    $('status').textContent='Стаканы Spot 1000 уровней: '+spotBookDone+'/'+rows.length+' · ошибок/нет пары '+spotBookErrors;
+    $('status').textContent='Стаканы Spot: '+spotBookDone+'/'+bookCandidates.length+' · ошибок/нет пары '+spotBookErrors;
    }
   }
   await Promise.all(Array.from({length:5},spotBookWorker));
@@ -316,7 +321,7 @@ function render(rows,preserveScroll=false){
   const positiveCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)>0).length;
  const negativeCount=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)<0).length;
  const neutral=rows.filter(x=>Number.isFinite(Number(x.change24h))&&Number(x.change24h)===0).length;
- $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · все прошедшие фильтры']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
+ $('stats').innerHTML=[['Контрактов',rows.length],['Рост',positiveCount],['Падение',negativeCount],['Нейтральные',neutral],['Стакан','Futures + Spot · ТОП-20 + ТОП-20']].map(x=>'<div class="stat"><span class="muted">'+x[0]+'</span><br><b>'+x[1]+'</b></div>').join('');
   const visible=rows;
  const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),'Отбор стакана'];
  const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return Math.abs(av)-Math.abs(bv);});
