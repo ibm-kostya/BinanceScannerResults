@@ -326,9 +326,8 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(6-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Trade Count % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1))];
- const sortPriceValues=values=>values.slice().sort((a,b)=>{const av=Number(a),bv=Number(b),af=Number.isFinite(av),bf=Number.isFinite(bv);if(!af)return bf?1:0;if(!bf)return -1;return Math.abs(av)-Math.abs(bv);});
- const vals=x=>[x.change24h,x.score,...sortPriceValues(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
+ const labels=['Тикер','24ч %','Fibonacci score (6 точек)',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Trade Count % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1))];
+ const vals=x=>[x.change24h,x.score,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
  const scales=Array.from({length:38},(_,col)=>{const a=visible.map(x=>Math.abs(Number(col>=20&&col<=25?(x.volumeChanges&&x.volumeChanges[col-20]):vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const fibonacciScale=(()=>{const a=visible.map(x=>Math.abs(Number(x.score))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]||1:1;})();
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
