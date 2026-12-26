@@ -243,13 +243,20 @@ async function scan(){
   // Сначала выбран топ-100 по 24-часовому quoteVolume. Затем оставляем только положительный «Объём % 1».
   const beforeVolume1Filter=rows.length;
   rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  // Стаканы считаем для ВСЕХ монет, прошедших фильтр volume1 > 0.
+  // После фильтра volume1 > 0 сортируем по покупкам и берём максимум 50 монет для расчёта стаканов.
+  const bookCandidates=rows.slice().sort((a,b)=>{
+   const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
+   const af=Number.isFinite(av),bf=Number.isFinite(bv);
+   if(!af)return bf?1:0;
+   if(!bf)return -1;
+   return bv-av;
+  }).slice(0,50);
   for(const row of rows){
    row.orderBookChanges=[null,null,null,null,null,null];
    row.spotOrderBookChanges=[null,null,null,null,null,null];
-   row.bookGroup='ВСЕ';
+   row.bookGroup='—';
   }
-  const bookCandidates=rows;
+  for(const row of bookCandidates)row.bookGroup='ТОП-50 по покупкам';
   let bookDone=0,bookErrors=0,spotBookDone=0,spotBookErrors=0;
   let bookCursor=0;
   async function bookWorker(){
