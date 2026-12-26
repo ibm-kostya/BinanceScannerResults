@@ -46,10 +46,20 @@ h1{
 }
 
 .tablewrap{
- overflow:visible;
- max-height:none;
- border:1px solid #303a45;
+  display:block;
+  position:relative;
+  width:100%;
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:visible;
+  height:auto;
+  max-height:none;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:auto;
+  touch-action:auto;
+  border:1px solid #303a45;
 }
+.tablewrap::-webkit-scrollbar{height:5px}
 
 table{
  border-collapse:separate;
@@ -76,13 +86,10 @@ td{
  border-right:1px solid rgba(8,12,17,.75);
 }
 
-/* Закреплена только строка заголовков сверху */
+/* Заголовки не закреплены: страница свободно прокручивается. */
 th{
- position:sticky;
- top:0;
- background:#202832;
- z-index:5;
- color:#fff;
+  background:#202832;
+  color:#fff;
 }
 
 /* Обычные, незакреплённые первые три столбца */
