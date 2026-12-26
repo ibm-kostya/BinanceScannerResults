@@ -99,9 +99,15 @@ th:nth-child(2),td:nth-child(2){
  max-width:75px;
 }
 
-/* Все числовые блоки: одинаковая ширина столбцов 3–44 */
-th:nth-child(n+3):nth-child(-n+44),
-td:nth-child(n+3):nth-child(-n+44){
+th:nth-child(3),td:nth-child(3){
+ width:75px;
+ min-width:75px;
+ max-width:75px;
+}
+
+/* Числовые столбцы */
+th:nth-child(n+4):nth-child(-n+39),
+td:nth-child(n+4):nth-child(-n+33){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -110,23 +116,23 @@ td:nth-child(n+3):nth-child(-n+44){
  text-align:center;
 }
 
-/* Белые границы 3px с обеих сторон каждого блока */
-th:nth-child(3),td:nth-child(3),
-th:nth-child(9),td:nth-child(9),
-th:nth-child(15),td:nth-child(15),
-th:nth-child(21),td:nth-child(21),
-th:nth-child(27),td:nth-child(27),
-th:nth-child(33),td:nth-child(33),
-th:nth-child(39),td:nth-child(39){
- border-left:3px solid #fff !important;
-}
+/* Белые границы 3px: сдвиг на один столбец влево после удаления Fibonacci перед ценой */
+th:nth-child(2),td:nth-child(2),
 th:nth-child(8),td:nth-child(8),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44){
+th:nth-child(38),td:nth-child(38){
+ border-left:3px solid #fff !important;
+}
+th:nth-child(7),td:nth-child(7),
+th:nth-child(13),td:nth-child(13),
+th:nth-child(19),td:nth-child(19),
+th:nth-child(25),td:nth-child(25),
+th:nth-child(31),td:nth-child(31),
+th:nth-child(37),td:nth-child(37),
+th:nth-child(43),td:nth-child(43){
  border-right:3px solid #fff !important;
 }
 
