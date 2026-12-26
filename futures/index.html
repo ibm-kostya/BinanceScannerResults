@@ -109,14 +109,14 @@ th:nth-child(2),td:nth-child(2){
  position:-webkit-sticky;
  position:sticky;
  left:90px;
- z-index:7;
- background:#202832;
- box-shadow:inset -5px 0 0 #fff !important;
+ z-index:9;
+ background-color:#202832 !important;
+ background-image:linear-gradient(to left,#fff 0,#fff 5px,transparent 5px) !important;
 }
-td:nth-child(2){background-clip:padding-box;}
+td:nth-child(2){background-color:inherit;}
 th:first-child,th:nth-child(2){z-index:12;}
 
-/* Обычные, незакреплённые первые три столбца */
+/* Ширина первых трёх столбцов */
 th:first-child,td:first-child{
  width:90px;
  min-width:90px;
@@ -378,7 +378,7 @@ function render(rows,preserveScroll=false){
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=6?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}wrap.scrollLeft=0;});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=0;wrap.scrollTop=savedTop;return;}wrap.scrollLeft=0;});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
