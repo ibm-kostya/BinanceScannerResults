@@ -45,12 +45,18 @@ h1{
  color:#fff;
 }
 
+.tablewrap{
+ display:block;position:relative;width:100%;max-width:100%;
+ overflow-x:auto;overflow-y:hidden;height:auto;max-height:none;
+ -webkit-overflow-scrolling:touch;overscroll-behavior:auto;touch-action:auto;
+ border:1px solid #303a45;
+}
+.tablewrap::-webkit-scrollbar{height:5px}
 table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:max-content;
- table-layout:auto;
+ width:2300px;min-width:100%;table-layout:fixed;
 }
 
 th,td{
@@ -75,7 +81,11 @@ th{
  color:#fff;
 }
 
-/* Первые два столбца не закреплены: ничто не удерживает экран при движении. */
+/* Закреплены только Ticker и 24h %; остальная таблица свободно движется под ними. */
+th:first-child,td:first-child{position:sticky;left:0;z-index:6;background:#202832}
+td:first-child{background:#1b222b}
+th:nth-child(2),td:nth-child(2){position:sticky;left:90px;z-index:6;background:#202832;box-shadow:inset -5px 0 0 #fff}
+td:nth-child(2){background:#202832}
 
 /* Ширина первых трёх столбцов */
 th:first-child,td:first-child{
@@ -140,7 +150,7 @@ tr:hover td{
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
 <div class="meta" id="meta">Сканер на паузе. Запросы REST к Binance не выполняются.</div>
 <div class="stats" id="stats"></div>
-<table id="tbl"></table>
+<div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
 <script>
 (()=> {
