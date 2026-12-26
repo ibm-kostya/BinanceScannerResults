@@ -216,8 +216,6 @@ async function scan(){
   // Сначала выбираем топ-100 USDT perpetual по 24-часовому quoteVolume Binance.
   const contracts=tickers
    .filter(t=>eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume))
-   .slice(0,100)
    .map(t=>({symbol:t.symbol,t,p:premiumMap.get(t.symbol)}))
    .filter(x=>x.p);
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
