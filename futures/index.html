@@ -238,8 +238,9 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:CONCURRENCY},worker));
-  // Топ-100 уже выбран выше по 24-часовому quoteVolume; минутный объём не влияет на отбор.
-  // Фильтр «Объём % 1 > 0» отключён: внутри топ-100 сохраняем и положительные, и отрицательные значения.
+  // Сначала выбран топ-100 по 24-часовому quoteVolume. Затем оставляем только положительный «Объём % 1».
+  const beforeVolume1Filter=rows.length;
+  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
   // Keep the exact Spot layout: strongest 20 positive and strongest 20 negative around the center.
   for(const row of rows) row.orderBookChanges=[null,null,null,null,null,null];
   const positiveBooks=rows.filter(x=>Number.isFinite(x.priceMean6)&&x.priceMean6>0).sort((a,b)=>b.priceMean6-a.priceMean6).slice(0,20);
