@@ -99,15 +99,9 @@ th:nth-child(2),td:nth-child(2){
  max-width:75px;
 }
 
-th:nth-child(3),td:nth-child(3){
- width:75px;
- min-width:75px;
- max-width:75px;
-}
-
-/* Числовые столбцы */
-th:nth-child(n+4):nth-child(-n+39),
-td:nth-child(n+4):nth-child(-n+33){
+/* Все числовые блоки: одинаковая ширина столбцов 3–44 */
+th:nth-child(n+3):nth-child(-n+44),
+td:nth-child(n+3):nth-child(-n+44){
  width:52px;
  min-width:52px;
  max-width:52px;
