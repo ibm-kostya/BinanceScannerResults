@@ -196,12 +196,10 @@ function calc(symbol,candles,ticker,premium){
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
  const tradeChanges=trades.slice(1).map(v=>Number.isFinite(trades[0])&&Number.isFinite(v)&&v>0?(trades[0]-v)/v*100:null);
  const pressure=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null).slice(1);
-  const priceMean6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v)=>s+v,0)/6:null;
-  const totalActivity6=priceChanges.every(Number.isFinite)?priceChanges.reduce((s,v,i)=>s+Math.abs(v*FIB[i]),0):null;
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,volume1:volumeChanges[0],change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,priceMean6,volumeChanges,tradeChanges,pressure,totalActivity6,candleEnd:last.end,candleCount:candles.length};
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,pressure,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
