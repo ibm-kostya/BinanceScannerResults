@@ -46,10 +46,21 @@ h1{
 }
 
 .tablewrap{
- overflow:visible;
+ display:block;
+ position:relative;
+ isolation:isolate;
+ width:100%;
+ max-width:100%;
+ overflow-x:auto;
+ overflow-y:auto;
+ -webkit-overflow-scrolling:touch;
+ overscroll-behavior:contain;
+ scrollbar-width:none;
+ -ms-overflow-style:none;
  max-height:none;
  border:1px solid #303a45;
 }
+.tablewrap::-webkit-scrollbar{display:none;width:0;height:0;}
 
 table{
  border-collapse:separate;
@@ -84,6 +95,26 @@ th{
  z-index:5;
  color:#fff;
 }
+
+/* Закреплённые первые два столбца при горизонтальной прокрутке. */
+th:first-child,td:first-child{
+ position:-webkit-sticky;
+ position:sticky;
+ left:0;
+ z-index:8;
+ background:#202832;
+}
+td:first-child{background:#1b222b;}
+th:nth-child(2),td:nth-child(2){
+ position:-webkit-sticky;
+ position:sticky;
+ left:90px;
+ z-index:7;
+ background:#202832;
+ border-right:5px solid #fff !important;
+}
+td:nth-child(2){background-clip:padding-box;}
+th:first-child,th:nth-child(2){z-index:12;}
 
 /* Обычные, незакреплённые первые три столбца */
 th:first-child,td:first-child{
@@ -146,7 +177,7 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{max-height:none;overflow:visible;overscroll-behavior:auto;touch-action:pan-x pan-y pinch-zoom}
+ .tablewrap{max-height:none;overflow-x:auto;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
 }
 
 </style></head><body>
@@ -348,7 +379,7 @@ function render(rows,preserveScroll=false){
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=6?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}wrap.scrollLeft=0;});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
