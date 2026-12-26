@@ -91,6 +91,21 @@ th{
  color:#fff;
 }
 
+/* Закрепляем два левых столбца при горизонтальной прокрутке. */
+th:first-child,td:first-child{
+ position:sticky;
+ left:0;
+ z-index:7;
+ background:#202832;
+}
+td:first-child{background:#1b222b;}
+th:nth-child(2),td:nth-child(2){
+ position:sticky;
+ left:90px;
+ z-index:7;
+}
+th:first-child,th:nth-child(2){z-index:10;}
+
 /* Обычные, незакреплённые первые три столбца */
 th:first-child,td:first-child{
  width:90px;
