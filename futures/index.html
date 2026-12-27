@@ -136,10 +136,9 @@ tr:hover td{
 /* Белые вертикальные разделители 5px — физическая граница блоков */
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
-th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(42),td:nth-child(42){
+th:nth-child(32),td:nth-child(32),
+th:nth-child(38),td:nth-child(38){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -206,9 +205,6 @@ function createFuturesPriceStream(rows){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
-  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
-  row.volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
-  row.priceVolumeMetrics=calculatePriceVolumeMetrics(row.priceChanges,row.volumeChanges);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -243,6 +239,7 @@ function createFuturesPriceStream(rows){
 // затем синхронизируются с lastUpdateId. После синхронизации стакан живёт в памяти.
 let activeDepthManagers=[];
 let activePriceManager=null;
+let activeTradeManager=null;
 let activeMarkManager=null;
 let activeTickerManager=null;
 function createFuturesTickerStream(){
@@ -461,95 +458,70 @@ function average(candles,minutes,field){
  for(const c of candles){const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));if(overlap){covered+=overlap;sum+=c[field]*overlap}}
  return covered>=minutes*60000*.995&&covered>0?sum/covered:null;
 }
-function averageVolume(candles,minutes,field){
-  const end=candles[candles.length-1].end,start=end-minutes*60000;
-  let covered=0,total=0;
-  for(const c of candles){
-   const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));
-   if(!overlap)continue;
-   const effectiveEnd=Math.min(c.end,end);
-   const candleDuration=effectiveEnd-c.start;
-   const fraction=candleDuration>0?Math.min(1,overlap/candleDuration):0;
-   covered+=overlap;
-   total+=c[field]*fraction;
-  }
-  return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
+function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
+// Счётчик отдельных исполненных Futures-сделок по секундам.
+// Для каждого окна считаем среднее число сделок в секунду и сравниваем
+// соседние окна так же, как сравниваются соседние ценовые окна.
+function createTradeStream(rows){
+ const maxSeconds=Math.ceil(PRICE_WINDOWS[PRICE_WINDOWS.length-1]*60)+2,size=maxSeconds+2;
+ const bySymbol=new Map(rows.map(row=>{
+  row._tradeCounts=new Uint32Array(size);
+  row._tradeSeconds=new Int32Array(size);row._tradeSeconds.fill(-1);
+  row.tradeChanges=Array(12).fill(null);
+  return [row.symbol,row];
+ }));
+ const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ let socket=null,closed=false,lastComputeSecond=0;
+ function onMessage(event){
+  let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
+  const data=msg.data||msg,row=bySymbol.get(String(data.s||'').toUpperCase());
+  if(!row)return;
+  const eventTime=Number(data.T);if(!Number.isFinite(eventTime))return;
+  const second=Math.floor(eventTime/1000),slot=((second%size)+size)%size;
+  if(row._tradeSeconds[slot]!==second){row._tradeSeconds[slot]=second;row._tradeCounts[slot]=0;}
+  row._tradeCounts[slot]++;
  }
- function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
-function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
- const pairs=[];
- for(let i=0;i<12;i++){
-  const rawP=priceChanges&&priceChanges[i],rawV=volumeChanges&&volumeChanges[i];
-  if(rawP==null||rawV==null||rawP===''||rawV==='')continue;
-  const p=Number(rawP),v=Number(rawV);
-  if(Number.isFinite(p)&&Number.isFinite(v))pairs.push({p,v,index:i});
- }
- if(!pairs.length)return [null,null,null];
- let regression=null,mutualInformation=null;
- if(pairs.length>=3){
-  const n=pairs.length;
-  // Регрессия подтверждения: объясняем силу движения цены (модуль изменения)
-  // изменением объёма. Рост объёма при усилении движения даёт положительный наклон,
-  // падение объёма при усилении движения — отрицательный.
-  const meanPriceMagnitude=pairs.reduce((s,x)=>s+Math.abs(x.p),0)/n;
-  const meanVolume=pairs.reduce((s,x)=>s+x.v,0)/n;
-  let covariance=0,volumeVariance=0;
-  for(const x of pairs){
-   covariance+=(x.v-meanVolume)*(Math.abs(x.p)-meanPriceMagnitude);
-   volumeVariance+=(x.v-meanVolume)*(x.v-meanVolume);
+ function compute(){
+  const nowSecond=Math.floor(Date.now()/1000);
+  if(nowSecond===lastComputeSecond)return rows.length;
+  lastComputeSecond=nowSecond;
+  const thresholds=PRICE_WINDOWS.map(minutes=>Math.ceil(minutes*60));
+  for(const row of rows){
+   let total=0,windowIndex=0;
+   const rates=Array(PRICE_WINDOWS.length).fill(null);
+   for(let offset=0;offset<maxSeconds&&windowIndex<thresholds.length;offset++){
+    const second=nowSecond-offset,slot=((second%size)+size)%size;
+    if(row._tradeSeconds[slot]===second)total+=row._tradeCounts[slot];
+    while(windowIndex<thresholds.length&&offset+1>=thresholds[windowIndex]){
+     rates[windowIndex]=total/thresholds[windowIndex];windowIndex++;
+    }
+   }
+   row.tradeChanges=rates.slice(1).map((rate,i)=>pct(rates[i],rate)).reverse();
   }
-  if(volumeVariance>0)regression=covariance/volumeVariance;
-  const discretize=key=>{
-   const sorted=pairs.map(x=>x[key]).sort((a,b)=>a-b);
-   const q1=sorted[Math.floor((n-1)/3)],q2=sorted[Math.floor(2*(n-1)/3)];
-   return pairs.map(x=>x[key]<=q1?0:x[key]<=q2?1:2);
-  };
-  const bx=discretize('p'),by=discretize('v'),cx=[0,0,0],cy=[0,0,0],joint=Array.from({length:3},()=>[0,0,0]);
-  for(let i=0;i<n;i++){cx[bx[i]]++;cy[by[i]]++;joint[bx[i]][by[i]]++;}
-  const entropy=counts=>{let h=0;for(const count of counts)if(count){const probability=count/n;h-=probability*Math.log(probability);}return h;};
-  const hp=entropy(cx),hv=entropy(cy);let mi=0;
-  for(let a=0;a<3;a++)for(let b=0;b<3;b++)if(joint[a][b]){
-   const probability=joint[a][b]/n,pa=cx[a]/n,pb=cy[b]/n;
-   mi+=probability*Math.log(probability/(pa*pb));
-  }
-  const denominator=Math.sqrt(hp*hv);
-  mutualInformation=denominator>0?Math.max(0,Math.min(100,mi/denominator*100)):null;
+  return rows.length;
  }
- // Фибоначчи: отдельно суммируем изменения цены и объёма с одинаковыми весами,
- // затем складываем два готовых результата. Отрицательный объём уменьшает итог.
- // В массиве слева направо идут длинные -> короткие окна, поэтому вес 1
- // получает самая короткая/ближайшая точка, далее веса убывают с коэффициентом φ⁻¹.
- // Считаем по доступным парам; пропуск не сдвигает веса остальных точек.
- let priceFibonacci=0,volumeFibonacci=0,weight=1;
- const fibRatio=0.6180339887498948;
- for(let i=11;i>=0;i--){
-  const x=pairs.find(point=>point.index===i);
-  if(x){
-   priceFibonacci+=x.p*weight;
-   volumeFibonacci+=x.v*weight;
-  }
-  weight*=fibRatio;
+ async function start(){
+  if(!rows.length)return 0;
+  await new Promise((resolve,reject)=>{
+   let settled=false;
+   socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
+   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));try{socket.close()}catch(_){}}},15000);
+   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+   socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
+   socket.onmessage=onMessage;
+   socket.onclose=()=>{if(!closed)for(const row of rows)row._tradeStreamDisconnected=true;};
+  });
+  return compute();
  }
- const fibonacci=priceFibonacci+volumeFibonacci;
- return [regression,mutualInformation,fibonacci];
-}
-function calc(symbol,candles,ticker,premium){
- const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
- const volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
- const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const priceVolumeMetrics=calculatePriceVolumeMetrics(priceChanges,volumeChanges);
- const last=candles[candles.length-1];
- return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
- markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,priceVolumeMetrics,candleEnd:last.end,candleCount:candles.length,
- _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
+ function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
+ return {start,compute,close};
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;
  if(liveBookTimer){clearInterval(liveBookTimer);liveBookTimer=null;}
  for(const manager of activeDepthManagers){try{manager.close()}catch(_){}}
  if(activePriceManager){try{activePriceManager.close()}catch(_){}activePriceManager=null;}
+ if(activeTradeManager){try{activeTradeManager.close()}catch(_){}activeTradeManager=null;}
  if(activeMarkManager){try{activeMarkManager.close()}catch(_){}activeMarkManager=null;}
  if(activeTickerManager){try{activeTickerManager.close()}catch(_){}activeTickerManager=null;}
  activeDepthManagers=[];$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
@@ -569,7 +541,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),tradeChanges:Array(12).fill(null),
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
@@ -585,12 +557,15 @@ async function scan(){
   const futuresDepthManager=createLocalDepthManager(bookCandidates,'Futures');
   const spotDepthManager=createLocalDepthManager(bookCandidates,'Spot');
   const futuresPriceManager=createFuturesPriceStream(bookCandidates);
+  const futuresTradeManager=createTradeStream(bookCandidates);
   activeDepthManagers=[futuresDepthManager,spotDepthManager];
   activePriceManager=futuresPriceManager;
+  activeTradeManager=futuresTradeManager;
   const [futuresBookResult,spotBookResult]=await Promise.all([
    futuresDepthManager.start(),spotDepthManager.start()
   ]);
   await futuresPriceManager.start();
+  await futuresTradeManager.start();
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
   const spotBookOk=spotBookResult.ready;
@@ -604,10 +579,11 @@ async function scan(){
     const readyF=activeDepthManagers[0].compute();
     const readyS=activeDepthManagers[1].compute();
     const livePrices=activePriceManager?activePriceManager.compute():0;
+    const liveTrades=activeTradeManager?activeTradeManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · сделки '+liveTrades+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
   const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
@@ -694,9 +670,9 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(12-i)+' %'),'Регрессия подтверждения β','Взаимная инф. %','Фибоначчи'];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(12).fill(null)),...(x.priceVolumeMetrics||Array(3).fill(null))];
- const scales=Array.from({length:41},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Сделки/сек '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
