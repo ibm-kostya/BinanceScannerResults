@@ -105,8 +105,8 @@ th:nth-child(3),td:nth-child(3){
  max-width:75px;
 }
 
-/* Единая ширина всех числовых столбцов во всех блоках, включая Fibonacci */
-th:nth-child(n+3):nth-child(-n+50),
+/* Единая ширина числовых столбцов таблицы */
+th:nth-child(n+3):nth-child(-n+32),
 td:nth-child(n+3):nth-child(-n+50){
  width:52px;
  min-width:52px;
@@ -155,8 +155,6 @@ const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision'
 const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const PRICE_WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873,29.56941716,47.84331697,77.41048685,125.2501677,202.6547714,327.905];
-const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
-const PRICE_FIB=Array.from({length:12},(_,i)=>Math.pow(.6180339887498948,i));
 const $=id=>document.getElementById(id);
 let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
@@ -222,15 +220,11 @@ function calc(symbol,candles,ticker,premium){
  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
- const volumeValues=volumes.slice(1);
- const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
- const tradeChanges=trades.slice(1).map(v=>Number.isFinite(trades[0])&&Number.isFinite(v)&&v>0?(trades[0]-v)/v*100:null);
  const pressure=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null).slice(1);
  const last=candles[candles.length-1];
- return {symbol,ticker:symbol.replace(/USDT$/,''),volumeValues,volume1:volumeChanges[0],change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
+ return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,pressure,candleEnd:last.end,candleCount:candles.length};
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,pressure,candleEnd:last.end,candleCount:candles.length};
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
