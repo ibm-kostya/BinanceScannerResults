@@ -130,16 +130,18 @@ tr:hover td{
 }
 
 
-/* Полное отключение вертикальных разделителей таблицы */
-#tbl{border-collapse:collapse!important;border-spacing:0!important}
-#tbl th,#tbl td{
- border-left:0!important;
- border-right:0!important;
- background-image:none!important;
+/* Удаление именно белых полос 5px между блоками: box-shadow inset -5px */
+th:nth-child(2),td:nth-child(2),
+th:nth-child(14),td:nth-child(14),
+th:nth-child(20),td:nth-child(20),
+th:nth-child(26),td:nth-child(26),
+th:nth-child(32),td:nth-child(32),
+th:nth-child(38),td:nth-child(38),
+th:nth-child(44),td:nth-child(44){
  box-shadow:none!important;
- outline:0!important;
+ background-image:none!important;
+ border-right:1px solid rgba(8,12,17,.75)!important;
 }
-#tbl th::before,#tbl th::after,#tbl td::before,#tbl td::after{content:none!important;display:none!important}
 </style></head><body>
 <h1>Система Ниппель</h1>
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
