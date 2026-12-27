@@ -105,9 +105,9 @@ th:nth-child(3),td:nth-child(3){
  max-width:75px;
 }
 
-/* Числовые столбцы */
-th:nth-child(n+4):nth-child(-n+50),
-td:nth-child(n+4):nth-child(-n+44){
+/* Числовые столбцы: первый ценовой столбец начинается с позиции 3 */
+th:nth-child(n+3):nth-child(-n+50),
+td:nth-child(n+3):nth-child(-n+44){
  width:52px;
  min-width:52px;
  max-width:52px;
