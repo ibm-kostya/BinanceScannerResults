@@ -166,7 +166,7 @@ async function get(path){
 // Запрашиваем начальные снимки стакана через Binance WebSocket API.
 // Один WS-сеанс на рынок; запросы идут последовательно с паузой, чтобы не создавать всплеск веса.
 function createDepthWsClient(url,label){
- let socket=null,connecting=null,sequence=0,queue=Promise.resolve();
+ let socket=null,connecting=null,sequence=0;
  const pending=new Map();
  function connect(){
   if(socket&&socket.readyState===WebSocket.OPEN)return Promise.resolve();
@@ -191,7 +191,7 @@ function createDepthWsClient(url,label){
   return connecting;
  }
  function request(symbol){
-  const task=queue.then(async()=>{
+  return (async()=>{
    await connect();
    const id=label+'-'+(++sequence);
    const response=new Promise((resolve,reject)=>{
@@ -199,12 +199,8 @@ function createDepthWsClient(url,label){
     pending.set(id,{resolve,reject,timer});
    });
    socket.send(JSON.stringify({id,method:'depth',params:{symbol,limit:1000}}));
-   const result=await response;
-   await new Promise(resolve=>setTimeout(resolve,300));
-   return result;
-  });
-  queue=task.catch(()=>{});
-  return task;
+   return response;
+  })();
  }
  function close(){if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {request,close};
