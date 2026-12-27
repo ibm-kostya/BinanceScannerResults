@@ -463,25 +463,12 @@ function pct(base,current){return base>0&&current>0?(current-base)/base*100:null
 // Для каждого окна считаем среднее число сделок в секунду и сравниваем
 // соседние окна так же, как сравниваются соседние ценовые окна.
 function createTradeStream(rows){
- // Семь коротких временных окон. Для каждого считаем среднюю частоту сделок
- // по доступной части окна, поэтому значения появляются сразу после подключения.
- // Сделка 1 = (частота интервала 1 - частота интервала 2) / частота интервала 2.
- const tradeWindows=PRICE_WINDOWS.slice(0,7);
- const maxSeconds=Math.ceil(tradeWindows[tradeWindows.length-1]*60)+2,size=maxSeconds+2;
  const bySymbol=new Map(rows.map(row=>{
-  row._tradeCounts=new Uint32Array(size);
-  row._tradeSeconds=new Int32Array(size);row._tradeSeconds.fill(-1);
   row._lastTradeSecond=0;row._tradeMessageCount=0;
-  row.tradeChanges=Array(6).fill(null);
   return [row.symbol,row];
  }));
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
- let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0,rawMessages=0,matchedMessages=0,badMessages=0,lastEventType='',lastSymbol='',socketCloseInfo='',reconnectTimer=null,reconnectAttempts=0;
- function clearHistory(){
-  for(const row of rows){row._tradeCounts.fill(0);row._tradeSeconds.fill(-1);row._lastTradeSecond=0;row.tradeChanges=Array(6).fill(null);}
-  streamStartSecond=Math.floor(Date.now()/1000);
-  lastComputeSecond=0;
- }
+ let socket=null,closed=false,rawMessages=0,matchedMessages=0,badMessages=0,lastEventType='',lastSymbol='',socketCloseInfo='',reconnectTimer=null,reconnectAttempts=0;
  function onMessage(event){
   rawMessages++;
   let msg;try{msg=JSON.parse(event.data)}catch(_){badMessages++;return;}
@@ -492,44 +479,17 @@ function createTradeStream(rows){
   if(!row){badMessages++;return;}
   const eventTime=Number(data.T);
   if(!Number.isFinite(eventTime)){badMessages++;return;}
-  matchedMessages++;
-  const second=Math.floor(eventTime/1000),slot=((second%size)+size)%size;
-  if(row._tradeSeconds[slot]!==second){row._tradeSeconds[slot]=second;row._tradeCounts[slot]=0;}
-  // aggTrade groups fills; f..l gives the count of underlying market trades.
   const firstTradeId=Number(data.f),lastTradeId=Number(data.l);
   const executions=Number.isFinite(firstTradeId)&&Number.isFinite(lastTradeId)&&lastTradeId>=firstTradeId?lastTradeId-firstTradeId+1:1;
-  row._tradeCounts[slot]+=executions;
-  row._lastTradeSecond=second;row._tradeMessageCount+=executions;
- }
- function compute(){
-  const nowSecond=Math.floor(Date.now()/1000);
-  // Пересчитываем и внутри текущей секунды: новые сделки сразу влияют на показатели.
-  lastComputeSecond=nowSecond;
-  const thresholds=tradeWindows.map(minutes=>Math.ceil(minutes*60));
-  const elapsed=Math.max(0,nowSecond-streamStartSecond+1);
-  for(const row of rows){
-   const rates=Array(7).fill(null);
-   for(let i=0;i<thresholds.length;i++){
-    const coveredSeconds=Math.min(thresholds[i],elapsed);
-    if(coveredSeconds<=0)continue;
-    let total=0;
-    for(let offset=0;offset<coveredSeconds;offset++){
-     const second=nowSecond-offset,slot=((second%size)+size)%size;
-     if(row._tradeSeconds[slot]===second)total+=row._tradeCounts[slot];
-    }
-    rates[i]=total/coveredSeconds;
-   }
-   row.tradeChanges=rates.slice(0,6).map((current,i)=>{
-    const older=rates[i+1];
-    return Number.isFinite(current)&&Number.isFinite(older)&&older>0?(current-older)/older*100:null;
-   });
-  }
-  return tradeStatus();
+  row._tradeMessageCount+=executions;
+  row._lastTradeSecond=Math.floor(eventTime/1000);
+  matchedMessages++;
  }
  function tradeStatus(){
   const nowSecond=Math.floor(Date.now()/1000);
   return {activeSymbols:rows.filter(row=>row._lastTradeSecond&&nowSecond-row._lastTradeSecond<=10).length,receivedMessages:rows.reduce((sum,row)=>sum+row._tradeMessageCount,0),rawMessages,matchedMessages,badMessages,lastEventType,lastSymbol,socketCloseInfo,reconnectAttempts};
  }
+ function compute(){return tradeStatus();}
  function scheduleReconnect(){
   if(closed||reconnectTimer)return;
   reconnectAttempts++;
@@ -559,13 +519,13 @@ function createTradeStream(rows){
    let settled=false;
    socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));try{socket.close()}catch(_){}}},15000);
-   socket.onopen=()=>{if(settled)return;settled=true;streamStartSecond=Math.floor(Date.now()/1000);reconnectAttempts=0;clearTimeout(timeout);resolve();};
+   socket.onopen=()=>{if(settled)return;settled=true;reconnectAttempts=0;clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
    socket.onmessage=onMessage;
    socket.onclose=event=>{
     clearTimeout(timeout);
     socketCloseInfo='close '+event.code+(event.reason?' '+event.reason:'');
-    if(!closed){for(const row of rows)row._tradeStreamDisconnected=true;if(settled)scheduleReconnect();}
+    if(!closed&&settled)scheduleReconnect();
     if(!settled){settled=true;reject(new Error('Futures trades WebSocket closed before connection'));}
    };
   });
@@ -728,15 +688,15 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Сделки '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
- const scales=Array.from({length:31},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),'Сделки',...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),(x._tradeMessageCount>0?x._tradeMessageCount:null),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const scales=Array.from({length:26},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
+  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);const shown=j===13?(v==null?'':String(Math.round(Number(v)))):(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1));return '<td style="background:'+bg+';color:#fff">'+shown+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
