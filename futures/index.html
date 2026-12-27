@@ -511,19 +511,21 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
   const denominator=Math.sqrt(hp*hv);
   mutualInformation=denominator>0?Math.max(0,Math.min(100,mi/denominator*100)):null;
  }
- // Фибоначчи: фактические изменения цены и объёма складываются попарно.
- // Отрицательный объём всегда отнимает результат, независимо от знака цены.
+ // Фибоначчи: отдельно суммируем изменения цены и объёма с одинаковыми весами,
+ // затем складываем два готовых результата. Отрицательный объём уменьшает итог.
  // В массиве слева направо идут длинные -> короткие окна, поэтому вес 1
  // получает самая короткая/ближайшая точка, далее веса убывают с коэффициентом φ⁻¹.
  if(pairs.length!==12)return [correlation,regression,mutualInformation,null];
- let fibonacci=0,weight=1;
+ let priceFibonacci=0,volumeFibonacci=0,weight=1;
  const fibRatio=0.6180339887498948;
  for(let i=11;i>=0;i--){
   const x=pairs.find(point=>point.index===i);
   if(!x)return [correlation,regression,mutualInformation,null];
-  fibonacci+=(x.p+x.v)*weight;
+  priceFibonacci+=x.p*weight;
+  volumeFibonacci+=x.v*weight;
   weight*=fibRatio;
  }
+ const fibonacci=priceFibonacci+volumeFibonacci;
  return [correlation,regression,mutualInformation,fibonacci];
 }
 function calc(symbol,candles,ticker,premium){
