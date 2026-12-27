@@ -500,7 +500,7 @@ function createTradeStream(rows){
  }
  function compute(){
   const nowSecond=Math.floor(Date.now()/1000);
-  if(nowSecond===lastComputeSecond)return tradeStatus();
+  // Пересчитываем и внутри текущей секунды: новые сделки сразу влияют на показатели.
   lastComputeSecond=nowSecond;
   const thresholds=tradeWindows.map(minutes=>Math.ceil(minutes*60));
   const elapsed=Math.max(0,nowSecond-streamStartSecond+1);
@@ -539,7 +539,7 @@ function createTradeStream(rows){
     socket=ws;
     let opened=false;
     const timeout=setTimeout(()=>{if(!opened){try{ws.close()}catch(_){}}},15000);
-    ws.onopen=()=>{opened=true;clearTimeout(timeout);reconnectAttempts=0;socketCloseInfo='';clearHistory();};
+    ws.onopen=()=>{opened=true;clearTimeout(timeout);reconnectAttempts=0;socketCloseInfo='';};
     ws.onerror=()=>{if(!opened){clearTimeout(timeout);try{ws.close()}catch(_){}}};
     ws.onmessage=onMessage;
     ws.onclose=event=>{
