@@ -99,9 +99,15 @@ th:nth-child(2),td:nth-child(2){
  max-width:75px;
 }
 
-/* Все столбцы с третьего и далее имеют одинаковую ширину */
-th:nth-child(n+3):nth-child(-n+42),
-td:nth-child(n+3):nth-child(-n+42){
+th:nth-child(3),td:nth-child(3){
+ width:75px;
+ min-width:75px;
+ max-width:75px;
+}
+
+/* Единая ширина числовых столбцов таблицы */
+th:nth-child(n+3):nth-child(-n+38),
+td:nth-child(n+3):nth-child(-n+38){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -132,7 +138,7 @@ th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
-th:nth-child(32),td:nth-child(32){
+th:nth-child(38),td:nth-child(38){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -199,6 +205,8 @@ function createFuturesPriceStream(rows){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
+  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+  row.volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -451,11 +459,32 @@ function average(candles,minutes,field){
  for(const c of candles){const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));if(overlap){covered+=overlap;sum+=c[field]*overlap}}
  return covered>=minutes*60000*.995&&covered>0?sum/covered:null;
 }
-function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
-// Счётчик агрегированных Futures-сделок по секундам.
-// Для каждого окна считаем среднее число сделок в секунду и сравниваем
-// соседние окна так же, как сравниваются соседние ценовые окна.
-
+function averageVolume(candles,minutes,field){
+  const end=candles[candles.length-1].end,start=end-minutes*60000;
+  let covered=0,total=0;
+  for(const c of candles){
+   const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));
+   if(!overlap)continue;
+   const effectiveEnd=Math.min(c.end,end);
+   const candleDuration=effectiveEnd-c.start;
+   const fraction=candleDuration>0?Math.min(1,overlap/candleDuration):0;
+   covered+=overlap;
+   total+=c[field]*fraction;
+  }
+  return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
+ }
+ function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
+function calc(symbol,candles,ticker,premium){
+ const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
+ const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+ const volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
+ const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
+ const last=candles[candles.length-1];
+ return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
+ markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,candleEnd:last.end,candleCount:candles.length,
+ _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
+}
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;
  if(liveBookTimer){clearInterval(liveBookTimer);liveBookTimer=null;}
@@ -480,7 +509,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),tradeChanges:Array(12).fill(null),
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
@@ -560,44 +589,34 @@ function priceFibonacciSortMetrics(row){
  return {direction,score:averageStrength*(0.5+0.5*fibonacciFit),averageStrength,fibonacciFit};
 }
 function render(rows,preserveScroll=false){
- // Стаканы задают направление и силу: среднее всех доступных шести Futures-показателей.
- // Цена только подтверждает/опровергает направление стакана. Подтверждённые монеты
- // располагаются ближе к центру, противоречащие — у внешних краёв.
+ // Фиксированный центр — граница после строки 50. Сильнейший рост — в строке 50,
+ // сильнейшее падение — в строке 51. При перевесе избыток занимает свободную половину с внешнего края.
  // Метрики пересчитываются при каждом render() из живого WebSocket-цикла.
- const metrics=new Map(rows.map(row=>{
-  const price=priceFibonacciSortMetrics(row);
-  const values=(row.orderBookChanges||[]).map(Number).filter(Number.isFinite);
-  const bookScore=values.length?values.reduce((sum,v)=>sum+v,0)/values.length:null;
-  return [row,{bookScore,bookDirection:bookScore==null||bookScore===0?0:Math.sign(bookScore),priceDirection:price.direction}];
- }));
- const positive=rows.filter(row=>metrics.get(row).bookDirection>0);
- const neutral=rows.filter(row=>metrics.get(row).bookDirection===0);
- const negative=rows.filter(row=>metrics.get(row).bookDirection<0);
- // Положительный стакан: противоречащая цена уходит к верхнему краю,
- // подтверждающая цена — к центру; сильнейший положительный стакан ближе к центру.
+ const metrics=new Map(rows.map(row=>[row,priceFibonacciSortMetrics(row)]));
+ const positive=rows.filter(row=>metrics.get(row).direction>0);
+ const neutral=rows.filter(row=>metrics.get(row).direction===0);
+ const negative=rows.filter(row=>metrics.get(row).direction<0);
  positive.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  const mismatchA=ma.priceDirection<=0?0:1,mismatchB=mb.priceDirection<=0?0:1;
-  return mismatchA-mismatchB || ma.bookScore-mb.bookScore;
+  // Рост: слабый -> сильный, чтобы самый сильный оказался у центра.
+  return ma.averageStrength-mb.averageStrength||ma.fibonacciFit-mb.fibonacciFit;
  });
- // Отрицательный стакан: подтверждающая падающая цена ближе к центру,
- // растущая цена при отрицательном стакане — к нижнему краю.
  negative.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  const mismatchA=ma.priceDirection>=0?1:0,mismatchB=mb.priceDirection>=0?1:0;
-  return mismatchA-mismatchB || ma.bookScore-mb.bookScore;
+  // Падение: сильное -> слабое, начиная непосредственно от центра.
+  return mb.averageStrength-ma.averageStrength||mb.fibonacciFit-ma.fibonacciFit;
  });
  const positiveCore=positive.slice(-50);
  const positiveOverflow=positive.slice(0,Math.max(0,positive.length-50));
  const negativeCore=negative.slice(0,50);
+ // Избыток падений переносим на верхнюю половину внешним краем к центру.
  const negativeOverflow=negative.slice(50).reverse();
- const upperNeutralCount=Math.max(0,50-positiveCore.length-negativeOverflow.length);
- const lowerNeutralCount=Math.max(0,50-negativeCore.length-positiveOverflow.length);
+ const upperNeutralCount=50-positiveCore.length-negativeOverflow.length;
+ const lowerNeutralCount=50-negativeCore.length-positiveOverflow.length;
  const upperNeutral=neutral.slice(0,upperNeutralCount);
  const lowerNeutral=neutral.slice(upperNeutralCount,upperNeutralCount+lowerNeutralCount);
- // Верхняя половина — положительные стаканы (подтверждённые ближе к центру).
- // Нижняя — отрицательные стаканы (подтверждённые ближе к центру).
- // Избыток каждой стороны уходит на внешний край противоположной половины.
+ // Верх: избыток падений у внешнего края, затем нейтральные, затем рост к центру.
+ // Низ: падения от сильного к слабому, затем нейтральные, затем избыток роста к внешнему краю.
  rows=negativeOverflow.concat(upperNeutral,positiveCore,negativeCore,lowerNeutral,positiveOverflow.slice().reverse());
  if(rows.length!==100) throw new Error('Ошибка центрированной сортировки: ожидалось 100 строк, получено '+rows.length);
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
@@ -605,15 +624,15 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
- const scales=Array.from({length:25},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(12-i)+' %')];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(12).fill(null))];
+ const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);const shown=j===13?(v==null?'':String(Math.round(Number(v)))):(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1));return '<td style="background:'+bg+';color:#fff">'+shown+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
+  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
