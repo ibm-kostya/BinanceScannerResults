@@ -599,15 +599,23 @@ function priceFibonacciSortMetrics(row){
  return {direction,score:averageStrength*(0.5+0.5*fibonacciFit),averageStrength,fibonacciFit};
 }
 function render(rows,preserveScroll=false){
- // Положительные и отрицательные движения разделены по направлению первой короткой ценовой точки.
- // Внутри каждой группы выше сильнее движение с лучшим соответствием пропорциям Фибоначчи по всему ряду.
+ // Живая сортировка к динамическому центру: слабый рост сверху -> сильный рост;
+ // сильное падение у центра -> слабое падение внизу.
+ // Метрики пересчитываются при каждом render(), который вызывается каждые 500 мс из WebSocket-цикла.
  const metrics=new Map(rows.map(row=>[row,priceFibonacciSortMetrics(row)]));
- rows=rows.slice().sort((a,b)=>{
+ const positive=rows.filter(row=>metrics.get(row).direction>0);
+ const neutral=rows.filter(row=>metrics.get(row).direction===0);
+ const negative=rows.filter(row=>metrics.get(row).direction<0);
+ positive.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  if(ma.direction!==mb.direction)return mb.direction-ma.direction;
-  if(ma.direction===0)return 0;
+  return ma.score-mb.score||ma.averageStrength-mb.averageStrength;
+ });
+ negative.sort((a,b)=>{
+  const ma=metrics.get(a),mb=metrics.get(b);
   return mb.score-ma.score||mb.averageStrength-ma.averageStrength;
  });
+ // Центр не закреплён: граница между группами меняется вместе с текущим числом растущих/падающих монет.
+ rows=positive.concat(neutral,negative);
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
