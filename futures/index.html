@@ -130,7 +130,7 @@ tr:hover td{
 }
 
 
-/* Удалить белые вертикальные разделители 5px на границах блоков */
+/* Белые вертикальные разделители ровно 5px между блоками */
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
@@ -138,10 +138,8 @@ th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
 th:nth-child(38),td:nth-child(38),
 th:nth-child(44),td:nth-child(44){
- box-shadow:none!important;
- background-image:none!important;
  border-right:0!important;
- outline:0!important;
+ box-shadow:inset -5px 0 0 #fff!important;
 }
 </style></head><body>
 <h1>Система Ниппель</h1>
