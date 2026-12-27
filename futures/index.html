@@ -211,7 +211,7 @@ function createFuturesPriceStream(rows){
   const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
   const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
   const pressurePoints=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null);
-  row.pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:(v-pressurePoints[i+1])/pressurePoints[i+1]*100);
+  row.pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:v-pressurePoints[i+1]);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -485,7 +485,7 @@ function calc(symbol,candles,ticker,premium){
  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
  const pressurePoints=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null);
- const pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:(v-pressurePoints[i+1])/pressurePoints[i+1]*100);
+ const pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:v-pressurePoints[i+1]);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
