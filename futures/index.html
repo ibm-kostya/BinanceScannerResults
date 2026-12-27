@@ -471,7 +471,7 @@ function createTradeStream(rows){
   return [row.symbol,row];
  }));
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
- let socket=null,closed=false,lastComputeSecond=0;
+ let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0;
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
   const data=msg.data||msg,row=bySymbol.get(String(data.s||'').toUpperCase());
@@ -493,7 +493,7 @@ function createTradeStream(rows){
     const second=nowSecond-offset,slot=((second%size)+size)%size;
     if(row._tradeSeconds[slot]===second)total+=row._tradeCounts[slot];
     while(windowIndex<thresholds.length&&offset+1>=thresholds[windowIndex]){
-     rates[windowIndex]=total/thresholds[windowIndex];windowIndex++;
+     rates[windowIndex]=nowSecond-streamStartSecond+1>=thresholds[windowIndex]?total/thresholds[windowIndex]:null;windowIndex++;
     }
    }
    row.tradeChanges=rates.slice(1).map((rate,i)=>pct(rates[i],rate)).reverse();
@@ -506,7 +506,7 @@ function createTradeStream(rows){
    let settled=false;
    socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));try{socket.close()}catch(_){}}},15000);
-   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+   socket.onopen=()=>{if(settled)return;settled=true;streamStartSecond=Math.floor(Date.now()/1000);clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
    socket.onmessage=onMessage;
    socket.onclose=()=>{if(!closed)for(const row of rows)row._tradeStreamDisconnected=true;};
