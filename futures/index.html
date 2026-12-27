@@ -673,7 +673,7 @@ function render(rows,preserveScroll=false){
  // растущая цена при отрицательном стакане — к нижнему краю.
  negative.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  const mismatchA=ma.priceDirection>=0?0:1,mismatchB=mb.priceDirection>=0?0:1;
+  const mismatchA=ma.priceDirection>=0?1:0,mismatchB=mb.priceDirection>=0?1:0;
   return mismatchA-mismatchB || ma.bookScore-mb.bookScore;
  });
  const positiveCore=positive.slice(-50);
