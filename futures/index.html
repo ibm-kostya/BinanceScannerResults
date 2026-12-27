@@ -608,11 +608,13 @@ function render(rows,preserveScroll=false){
  const negative=rows.filter(row=>metrics.get(row).direction<0);
  positive.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  return ma.score-mb.score||ma.averageStrength-mb.averageStrength;
+  // Слабый рост дальше от центра, максимальный рост непосредственно у центра.
+  return ma.averageStrength-mb.averageStrength||ma.fibonacciFit-mb.fibonacciFit;
  });
  negative.sort((a,b)=>{
   const ma=metrics.get(a),mb=metrics.get(b);
-  return mb.score-ma.score||mb.averageStrength-ma.averageStrength;
+  // Максимальное падение непосредственно у центра, слабое падение дальше.
+  return mb.averageStrength-ma.averageStrength||mb.fibonacciFit-ma.fibonacciFit;
  });
  // Центр не закреплён: граница между группами меняется вместе с текущим числом растущих/падающих монет.
  rows=positive.concat(neutral,negative);
