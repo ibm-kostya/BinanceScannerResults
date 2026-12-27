@@ -565,7 +565,7 @@ async function scan(){
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
-  $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Если здесь HTTP 451 — Binance блокирует и ваш браузерный IP; если Failed to fetch — возможна CORS/сетевая блокировка.';
+  $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Проверь WebSocket-соединение и доступность Binance.';
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
