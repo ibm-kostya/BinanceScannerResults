@@ -484,7 +484,7 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
   const p=Number(rawP),v=Number(rawV);
   if(Number.isFinite(p)&&Number.isFinite(v))pairs.push({p,v,index:i});
  }
- if(!pairs.length)return [null,null,null,null];
+ if(!pairs.length)return [null,null,null];
  let regression=null,mutualInformation=null;
  if(pairs.length>=3){
   const n=pairs.length;
