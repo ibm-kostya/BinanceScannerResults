@@ -491,10 +491,9 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
   let cov=0,varP=0,varV=0;
   for(const x of pairs){const dp=x.p-meanP,dv=x.v-meanV;cov+=dp*dv;varP+=dp*dp;varV+=dv*dv;}
   if(varP>0&&varV>0){
-   correlation=cov/Math.sqrt(varP*varV);
-   correlation=Math.max(-1,Math.min(1,correlation));
-   const slope=cov/varV;
-   regression=Math.sign(slope)*correlation*correlation*100;
+   correlation=Math.max(-1,Math.min(1,cov/Math.sqrt(varP*varV)));
+   // OLS: изменение цены на каждый 1% изменения объёма.
+   regression=cov/varV;
   }
   const discretize=key=>{
    const sorted=pairs.map(x=>x[key]).sort((a,b)=>a-b);
@@ -512,16 +511,19 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
   const denominator=Math.sqrt(hp*hv);
   mutualInformation=denominator>0?Math.max(0,Math.min(100,mi/denominator*100)):null;
  }
- const fibWeights=[1,1,2,3,5,8,13,21,34,55,89,144];
- let fibTotal=0,fibWeightTotal=0;
- for(const x of pairs){
-  const priceDirection=Math.sign(x.p),volumeDirection=Math.sign(x.v),weight=fibWeights[x.index];
-  const priceScore=priceDirection*1.618;
-  const volumeScore=priceDirection*volumeDirection*1.618;
-  fibTotal+=(priceScore+volumeScore)/2*weight;
-  fibWeightTotal+=weight;
+ // Фибоначчи: фактические изменения цены и объёма складываются попарно.
+ // Отрицательный объём всегда отнимает результат, независимо от знака цены.
+ // В массиве слева направо идут длинные -> короткие окна, поэтому вес 1
+ // получает самая короткая/ближайшая точка, далее веса убывают с коэффициентом φ⁻¹.
+ if(pairs.length!==12)return [correlation,regression,mutualInformation,null];
+ let fibonacci=0,weight=1;
+ const fibRatio=0.6180339887498948;
+ for(let i=11;i>=0;i--){
+  const x=pairs.find(point=>point.index===i);
+  if(!x)return [correlation,regression,mutualInformation,null];
+  fibonacci+=((x.p+x.v)/2)*weight;
+  weight*=fibRatio;
  }
- const fibonacci=fibWeightTotal?fibTotal/fibWeightTotal:null;
  return [correlation,regression,mutualInformation,fibonacci];
 }
 function calc(symbol,candles,ticker,premium){
@@ -675,7 +677,7 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(12-i)+' %'),'Корреляция','Регрессия ±R² %','Взаимная инф. %','Фибоначчи'];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(12-i)+' %'),'Корреляция','Регрессия β','Взаимная инф. %','Фибоначчи'];
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(12).fill(null)),...(x.priceVolumeMetrics||Array(4).fill(null))];
  const scales=Array.from({length:41},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
