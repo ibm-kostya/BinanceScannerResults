@@ -221,7 +221,7 @@ function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
- const priceChanges=prices.slice(1).map((v,i)=>pct(prices[i],v));
+ const priceChanges=prices.slice(1).map((v,i)=>pct(prices[i],v));priceChanges.reverse();
  const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
  const volumeValues=volumes.slice(1);
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
@@ -345,10 +345,10 @@ function render(rows,preserveScroll=false){
  $('stats').innerHTML='';
   const visible=rows;
  const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Trade Count % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)), 'Fibonacci — цена','Fibonacci — стакан Futures','Fibonacci — стакан Spot','Fibonacci — объём','Fibonacci — сделки','Fibonacci — покупки/продажи'];
- const vals=x=>[x.change24h,...((x.priceChanges||Array(12).fill(null)).slice().reverse()),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
  const fibValues=x=>[x.priceChanges,x.orderBookChanges,x.spotOrderBookChanges,[x.volume1,...(x.volumeChanges||[]).slice(1)],x.tradeChanges,x.pressure];
  const fibScore=(values,weights=FIB)=>{let sum=0,weight=0;values.forEach((v,i)=>{const n=Number(v),w=weights[i]??0;if(v!==null&&v!==undefined&&v!==''&&Number.isFinite(n)&&w>0){sum+=n*w;weight+=w;}});return weight?sum/weight:null;};
- const rowFibScores=x=>[fibScore(x.priceChanges||[],PRICE_FIB),...fibValues(x).slice(1).map(v=>fibScore(v))];
+ const rowFibScores=x=>[fibScore(x.priceChanges||[],PRICE_FIB.slice().reverse()),...fibValues(x).slice(1).map(v=>fibScore(v))];
  const scales=Array.from({length:43},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const fibonacciScales=Array.from({length:6},(_,i)=>{const a=visible.map(x=>rowFibScores(x)[i]).filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]||1:1;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
