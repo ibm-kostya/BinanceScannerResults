@@ -171,24 +171,23 @@ async function getSpotDepth(symbol){
  return r.json();
 }
 
-// Семь накопительных групп стакана. Каждая группа считается только при полном
-// наборе уровней с обеих сторон; средняя цена взвешивается по количеству монет.
+// Семь накопительных групп стакана. Группа считается только при полном
+// наборе уровней с обеих сторон; средняя — простое среднее всех цен Bid и Ask.
 function fullBookGroupMeans(book){
  const levels=[61,99,160,259,419,678,1000];
  const bids=book&&Array.isArray(book.bids)?book.bids:[];
  const asks=book&&Array.isArray(book.asks)?book.asks:[];
  return levels.map(n=>{
   if(bids.length<n||asks.length<n)return null;
-  let weightedPrice=0,totalQty=0;
+  let priceSum=0;
   for(const side of [bids,asks]){
    for(let i=0;i<n;i++){
-    const level=side[i],price=Number(level&&level[0]),qty=Number(level&&level[1]);
-    if(!Number.isFinite(price)||price<=0||!Number.isFinite(qty)||qty<=0)return null;
-    weightedPrice+=price*qty;
-    totalQty+=qty;
+    const price=Number(side[i]&&side[i][0]);
+    if(!Number.isFinite(price)||price<=0)return null;
+    priceSum+=price;
    }
   }
-  return totalQty>0?weightedPrice/totalQty:null;
+  return priceSum/(2*n);
  });
 }
 function fullBookGroupChanges(book){
