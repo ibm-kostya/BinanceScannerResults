@@ -46,12 +46,10 @@ h1{
 }
 
 .tablewrap{
- display:none;
  overflow:visible;
  max-height:none;
  border:1px solid #303a45;
 }
-.tablewrap.has-rows{display:block;}
 
 table{
  border-collapse:separate;
@@ -101,9 +99,15 @@ th:nth-child(2),td:nth-child(2){
  max-width:75px;
 }
 
-/* Все столбцы данных во всех блоках, включая Fibonacci, имеют одинаковую ширину. */
-th:nth-child(n+3):nth-child(-n+44),
-td:nth-child(n+3):nth-child(-n+44){
+th:nth-child(3),td:nth-child(3){
+ width:75px;
+ min-width:75px;
+ max-width:75px;
+}
+
+/* Числовые столбцы */
+th:nth-child(n+4):nth-child(-n+39),
+td:nth-child(n+4):nth-child(-n+33){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -112,30 +116,24 @@ td:nth-child(n+3):nth-child(-n+44){
  text-align:center;
 }
 
-/* Белая линия только СПРАВА от каждого блока.
-   Тикер отдельно; 24h % — перед первым блоком; далее блоки по 6 столбцов. */
-th:first-child,td:first-child{
- border-right:1px solid rgba(8,12,17,.75) !important;
-}
-/* Все белые разделители ставятся слева от блоков — одинаковой толщины. */
+/* Белые границы 3px: сдвиг на один столбец влево после удаления Fibonacci перед ценой */
 th:nth-child(2),td:nth-child(2),
 th:nth-child(8),td:nth-child(8),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44){
- border-right:1px solid rgba(8,12,17,.75) !important;
-}
-th:nth-child(3),td:nth-child(3),
-th:nth-child(9),td:nth-child(9),
-th:nth-child(15),td:nth-child(15),
-th:nth-child(21),td:nth-child(21),
-th:nth-child(27),td:nth-child(27),
-th:nth-child(33),td:nth-child(33),
-th:nth-child(39),td:nth-child(39){
+th:nth-child(38),td:nth-child(38){
  border-left:3px solid #fff !important;
+}
+th:nth-child(7),td:nth-child(7),
+th:nth-child(13),td:nth-child(13),
+th:nth-child(19),td:nth-child(19),
+th:nth-child(25),td:nth-child(25),
+th:nth-child(31),td:nth-child(31),
+th:nth-child(37),td:nth-child(37),
+th:nth-child(43),td:nth-child(43){
+ border-right:3px solid #fff !important;
 }
 
 tr:hover td{
@@ -277,12 +275,8 @@ async function scan(){
      const bids=(book.bids||[]).slice(0,1000).map(x=>Number(x[0]));
      const asks=(book.asks||[]).slice(0,1000).map(x=>Number(x[0]));
      const levels=[61,99,160,259,419,678,1000];
-     const means=levels.map(n=>{
-      if(bids.length<n||asks.length<n)return null;
-      const sum=bids.slice(0,n).reduce((s,v)=>s+v,0)+asks.slice(0,n).reduce((s,v)=>s+v,0);
-      return sum/(2*n);
-     });
-     row.orderBookChanges=means.slice(0,6).map((v,j)=>v!=null&&means[j+1]!=null&&v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
+     const means=levels.map(n=>{const b=bids.slice(0,n),a=asks.slice(0,n),count=b.length+a.length;return count?(b.reduce((s,v)=>s+v,0)+a.reduce((s,v)=>s+v,0))/count:null;});
+     row.orderBookChanges=means.slice(0,6).map((v,j)=>v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
     }catch(e){bookErrors++;row.orderBookChanges=[null,null,null,null,null,null];}
     bookDone++;
     $('status').textContent='Стаканы Futures: '+bookDone+'/'+bookCandidates.length+' · ошибок '+bookErrors;
@@ -299,12 +293,8 @@ async function scan(){
      const bids=(book.bids||[]).slice(0,1000).map(x=>Number(x[0]));
      const asks=(book.asks||[]).slice(0,1000).map(x=>Number(x[0]));
      const levels=[61,99,160,259,419,678,1000];
-     const means=levels.map(n=>{
-      if(bids.length<n||asks.length<n)return null;
-      const sum=bids.slice(0,n).reduce((s,v)=>s+v,0)+asks.slice(0,n).reduce((s,v)=>s+v,0);
-      return sum/(2*n);
-     });
-     row.spotOrderBookChanges=means.slice(0,6).map((v,j)=>v!=null&&means[j+1]!=null&&v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
+     const means=levels.map(n=>{const b=bids.slice(0,n),a=asks.slice(0,n),count=b.length+a.length;return count?(b.reduce((s,v)=>s+v,0)+a.reduce((s,v)=>s+v,0))/count:null;});
+     row.spotOrderBookChanges=means.slice(0,6).map((v,j)=>v>0&&means[j+1]>0?(means[j+1]-v)/v*100:null);
     }catch(e){spotBookErrors++;row.spotOrderBookChanges=[null,null,null,null,null,null];}
     spotBookDone++;
     $('status').textContent='Стаканы Spot: '+spotBookDone+'/'+bookCandidates.length+' · ошибок/нет пары '+spotBookErrors;
@@ -358,9 +348,7 @@ function render(rows,preserveScroll=false){
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=6?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
- const wrapNow=$('tablewrap');
- if(wrapNow)wrapNow.classList.toggle('has-rows',visible.length>0);
- requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap||!visible.length)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
+ requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
