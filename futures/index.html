@@ -221,7 +221,7 @@ function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
- const priceChanges=prices.slice(1).map((v,i)=>pct(prices[i],v));priceChanges.reverse();
+ const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
  const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
  const volumeValues=volumes.slice(1);
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
