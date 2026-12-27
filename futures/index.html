@@ -232,14 +232,6 @@ function calc(symbol,candles,ticker,premium){
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
  quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,tradeChanges,pressure,candleEnd:last.end,candleCount:candles.length};
 }
-function emptyCandleRow(x){
- const t=x.t,p=x.p;
- return {symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),volumeValues:Array(6).fill(null),volume1:null,
-  change24h:Number(t.priceChangePercent),lastPrice:Number(t.lastPrice),
-  markPrice:Number(p.markPrice),indexPrice:Number(p.indexPrice),fundingRate:Number(p.lastFundingRate)*100,
-  quoteVolume24h:Number(t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(6).fill(null),
-  tradeChanges:Array(6).fill(null),pressure:Array(6).fill(null),candleEnd:null,candleCount:0};
-}
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
  $('status').textContent='Получаю список контрактов, тикеры и funding…';$('meta').textContent='Подключение к Binance USD-M Futures…';
@@ -267,12 +259,9 @@ async function scan(){
      const candles=raw.filter(k=>Array.isArray(k)&&Number(k[6])+1<=now)
       .slice(-340).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),tradeCount:Number(k[8]),buyQuote:Number(k[10])}))
       .filter(k=>k.end>k.start&&k.close>0&&Number.isFinite(k.quoteVolume)&&Number.isFinite(k.tradeCount)&&Number.isFinite(k.buyQuote));
-     if(!candles.length)throw new Error('Binance не вернул закрытые свечи');
+     if(candles.length<329)throw new Error('нужно минимум 329 закрытых свечей, получено: '+candles.length);
      rows.push(calc(x.symbol,candles,x.t,x.p));ok++;
-    }catch(e){
-     errors++;rows.push(emptyCandleRow(x));
-     if(errorSamples.length<5)errorSamples.push(x.symbol+': '+e.message);
-    }
+    }catch(e){errors++;if(errorSamples.length<5)errorSamples.push(x.symbol+': '+e.message)}
     done++;if(done%10===0||done===contracts.length)$('status').textContent='Свечи: '+done+'/'+contracts.length+' · ошибок '+errors;
    }
   }
@@ -325,11 +314,10 @@ async function scan(){
   // by the first minute-volume percentage column inside render().
   lastRows=rows;
   render(rows);
-  const validCandleEnds=rows.map(x=>x.candleEnd).filter(Number.isFinite);
-  const stamp=validCandleEnds.length?new Date(Math.max(...validCandleEnds)).toLocaleString():'—';
+  const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures REST';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: в таблице '+rows.length+'/'+contracts.length+' монет ТОП-100 · свечи с данными '+ok+' · без свечей '+errors+' (строки сохранены, расчёты пустые) · ошибки '+errors+' · Время: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · свечи '+ok+'/'+contracts.length+' · ошибок '+errors+' · Время: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
