@@ -515,14 +515,15 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
  // затем складываем два готовых результата. Отрицательный объём уменьшает итог.
  // В массиве слева направо идут длинные -> короткие окна, поэтому вес 1
  // получает самая короткая/ближайшая точка, далее веса убывают с коэффициентом φ⁻¹.
- if(pairs.length!==12)return [correlation,regression,mutualInformation,null];
+ // Считаем по доступным парам; пропуск не сдвигает веса остальных точек.
  let priceFibonacci=0,volumeFibonacci=0,weight=1;
  const fibRatio=0.6180339887498948;
  for(let i=11;i>=0;i--){
   const x=pairs.find(point=>point.index===i);
-  if(!x)return [correlation,regression,mutualInformation,null];
-  priceFibonacci+=x.p*weight;
-  volumeFibonacci+=x.v*weight;
+  if(x){
+   priceFibonacci+=x.p*weight;
+   volumeFibonacci+=x.v*weight;
+  }
   weight*=fibRatio;
  }
  const fibonacci=priceFibonacci+volumeFibonacci;
