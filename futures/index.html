@@ -521,7 +521,7 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
  for(let i=11;i>=0;i--){
   const x=pairs.find(point=>point.index===i);
   if(!x)return [correlation,regression,mutualInformation,null];
-  fibonacci+=((x.p+x.v)/2)*weight;
+  fibonacci+=(x.p+x.v)*weight;
   weight*=fibRatio;
  }
  return [correlation,regression,mutualInformation,fibonacci];
