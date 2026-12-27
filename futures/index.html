@@ -136,9 +136,9 @@ tr:hover td{
 /* Белые вертикальные разделители 5px — физическая граница блоков */
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
+th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
-th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38){
+th:nth-child(32),td:nth-child(32){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -463,19 +463,22 @@ function pct(base,current){return base>0&&current>0?(current-base)/base*100:null
 // Для каждого окна считаем среднее число сделок в секунду и сравниваем
 // соседние окна так же, как сравниваются соседние ценовые окна.
 function createTradeStream(rows){
- const tradeWindows=PRICE_WINDOWS.slice(0,12);
+ // Семь коротких временных окон. Для каждого считаем среднюю частоту сделок
+ // по доступной части окна, поэтому значения появляются сразу после подключения.
+ // Сделка 1 = (частота интервала 1 - частота интервала 2) / частота интервала 2.
+ const tradeWindows=PRICE_WINDOWS.slice(0,7);
  const maxSeconds=Math.ceil(tradeWindows[tradeWindows.length-1]*60)+2,size=maxSeconds+2;
  const bySymbol=new Map(rows.map(row=>{
   row._tradeCounts=new Uint32Array(size);
   row._tradeSeconds=new Int32Array(size);row._tradeSeconds.fill(-1);
   row._lastTradeSecond=0;row._tradeMessageCount=0;
-  row.tradeChanges=Array(12).fill(null);
+  row.tradeChanges=Array(6).fill(null);
   return [row.symbol,row];
  }));
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
  let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0,rawMessages=0,matchedMessages=0,badMessages=0,lastEventType='',lastSymbol='',socketCloseInfo='',reconnectTimer=null,reconnectAttempts=0;
  function clearHistory(){
-  for(const row of rows){row._tradeCounts.fill(0);row._tradeSeconds.fill(-1);row._lastTradeSecond=0;row.tradeChanges=Array(12).fill(null);}
+  for(const row of rows){row._tradeCounts.fill(0);row._tradeSeconds.fill(-1);row._lastTradeSecond=0;row.tradeChanges=Array(6).fill(null);}
   streamStartSecond=Math.floor(Date.now()/1000);
   lastComputeSecond=0;
  }
@@ -500,18 +503,23 @@ function createTradeStream(rows){
   if(nowSecond===lastComputeSecond)return tradeStatus();
   lastComputeSecond=nowSecond;
   const thresholds=tradeWindows.map(minutes=>Math.ceil(minutes*60));
+  const elapsed=Math.max(0,nowSecond-streamStartSecond+1);
   for(const row of rows){
-   let total=0,windowIndex=0;
-   const rates=Array(12).fill(null);
-   for(let offset=0;offset<maxSeconds&&windowIndex<thresholds.length;offset++){
-    const second=nowSecond-offset,slot=((second%size)+size)%size;
-    if(row._tradeSeconds[slot]===second)total+=row._tradeCounts[slot];
-    while(windowIndex<thresholds.length&&offset+1>=thresholds[windowIndex]){
-     rates[windowIndex]=nowSecond-streamStartSecond+1>=thresholds[windowIndex]?total/thresholds[windowIndex]:null;
-     windowIndex++;
+   const rates=Array(7).fill(null);
+   for(let i=0;i<thresholds.length;i++){
+    const coveredSeconds=Math.min(thresholds[i],elapsed);
+    if(coveredSeconds<=0)continue;
+    let total=0;
+    for(let offset=0;offset<coveredSeconds;offset++){
+     const second=nowSecond-offset,slot=((second%size)+size)%size;
+     if(row._tradeSeconds[slot]===second)total+=row._tradeCounts[slot];
     }
+    rates[i]=total/coveredSeconds;
    }
-   row.tradeChanges=rates.reverse();
+   row.tradeChanges=rates.slice(0,6).map((current,i)=>{
+    const older=rates[i+1];
+    return Number.isFinite(current)&&Number.isFinite(older)&&older>0?(current-older)/older*100:null;
+   });
   }
   return tradeStatus();
  }
@@ -717,9 +725,9 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Сделки/сек '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
- const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Сделки '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const scales=Array.from({length:31},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
