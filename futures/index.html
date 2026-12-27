@@ -196,41 +196,42 @@ function createWsApiClient(url,label){
 }
 const futuresApi=createWsApiClient('wss://ws-fapi.binance.com/ws-fapi/v1','Futures');
 const spotApi=createWsApiClient('wss://ws-api.binance.com:443/ws-api/v3','Spot');
-// Поток реальных сделок Futures: обновляет текущую цену и все 12 окон расчёта.
+// Поток минутных свечей Futures. История накапливается только из WebSocket.
 function createFuturesPriceStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
- const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
+ const streams=rows.map(row=>row.symbol.toLowerCase()+'@kline_1m').join('/');
  let socket=null,closed=false;
- function compute(){
-  let updated=0;
-  for(const row of rows){
-   const candles=row._priceCandles,live=Number(row._livePrice);
-   if(!candles||!candles.length||!Number.isFinite(live)||live<=0)continue;
-   const last=candles[candles.length-1],end=Math.max(Date.now(),last.end+1);
-   const liveCandles=candles.concat([{start:last.end,end,close:live}]);
-   const prices=PRICE_WINDOWS.map(w=>average(liveCandles,w,'close'));
-   const changes=prices.slice(1).map((v,i)=>pct(v,prices[i]));
-   changes.reverse();
-   row.priceChanges=changes;
-   row.lastPrice=live;
-   updated++;
-  }
-  return updated;
+ function recalc(row){
+  const candles=row._priceCandles;if(!candles||!candles.length)return false;
+  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
+  row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
+  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
+  row.pressure=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null).slice(1);
+  row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
+ function onMessage(event){
+  let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
+  const data=msg.data||msg,k=data&&data.k;if(!k||k.i!=='1m')return;
+  const row=bySymbol.get(String(k.s||'').toUpperCase());if(!row)return;
+  const start=Number(k.t),now=Date.now();
+  const candle={start,end:k.x?Number(k.T)+1:Math.min(now,Number(k.T)+1),close:Number(k.c),quoteVolume:Number(k.q),tradeCount:Number(k.n),buyQuote:Number(k.Q)};
+  if(!Number.isFinite(start)||!Number.isFinite(candle.close)||candle.close<=0)return;
+  const history=row._priceCandles,last=history[history.length-1];
+  if(last&&last.start===start)history[history.length-1]=candle;
+  else if(!last||start>last.start)history.push(candle);else return;
+  if(history.length>340)history.splice(0,history.length-340);
+  row._livePrice=candle.close;row.lastPrice=candle.close;recalc(row);
+ }
+ function compute(){let ready=0;for(const row of rows)if(recalc(row))ready++;return ready;}
  async function start(){
   if(!rows.length)return 0;
   await new Promise((resolve,reject)=>{
-   let settled=false;
-   socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
-   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures price WebSocket connection timeout'));}},15000);
+   let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
+   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures kline WebSocket connection timeout'));}},15000);
    socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
-   socket.onerror=()=>{if(settled)return;settled=true;clearTimeout(timeout);reject(new Error('Futures price WebSocket connection error'));};
-   socket.onmessage=event=>{
-    let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
-    const trade=msg.data||msg,row=bySymbol.get(String(trade.s||'').toUpperCase());
-    const price=Number(trade.p);
-    if(row&&Number.isFinite(price)&&price>0)row._livePrice=price;
-   };
+   socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures kline WebSocket connection error'));}};
+   socket.onmessage=onMessage;socket.onclose=()=>{if(!closed)for(const row of rows)row._streamDisconnected=true;};
   });
   return compute();
  }
@@ -242,6 +243,34 @@ function createFuturesPriceStream(rows){
 let activeDepthManagers=[];
 let activePriceManager=null;
 let activeMarkManager=null;
+let activeTickerManager=null;
+function createFuturesTickerStream(){
+ const tickers=new Map();let socket=null,closed=false;
+ async function start(){
+  await new Promise((resolve,reject)=>{
+   let settled=false,opened=false;
+   socket=new WebSocket('wss://fstream.binance.com/market/stream?streams=!ticker@arr');
+   const timeout=setTimeout(()=>{if(settled)return;settled=true;if(tickers.size>=100)resolve();else reject(new Error('Futures ticker WebSocket: received only '+tickers.size+' symbols; need 100'));},10000);
+   socket.onopen=()=>{opened=true;};
+   socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures ticker WebSocket connection error'));}};
+   socket.onmessage=event=>{
+    let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
+    const data=msg.data||msg,items=Array.isArray(data)?data:[data];
+    for(const t of items){
+     if(!t||!t.s||!/^[A-Z0-9]+USDT$/.test(t.s))continue;
+     if(t.st!=null&&Number(t.st)!==1)continue;
+     if(!(Number(t.c)>0)||!(Number(t.q)>0))continue;
+     tickers.set(t.s,{symbol:t.s,priceChangePercent:t.P,lastPrice:t.c,quoteVolume:t.q});
+    }
+   };
+   socket.onclose=()=>{if(!closed&&!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures ticker WebSocket closed before 100 symbols arrived'));}};
+  });
+  return Array.from(tickers.values()).sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume)).slice(0,100);
+ }
+ function compute(rows){let updated=0;for(const row of rows){const t=tickers.get(row.symbol);if(!t)continue;row.change24h=Number(t.priceChangePercent);row.quoteVolume24h=Number(t.quoteVolume);updated++;}return updated;}
+ function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
+ return {start,compute,close};
+}
 function createFuturesMarkPriceStream(){
  const values=new Map();let socket=null,closed=false;
  async function start(symbols){
@@ -463,44 +492,30 @@ async function scan(){
  if(liveBookTimer){clearInterval(liveBookTimer);liveBookTimer=null;}
  for(const manager of activeDepthManagers){try{manager.close()}catch(_){}}
  if(activePriceManager){try{activePriceManager.close()}catch(_){}activePriceManager=null;}
+ if(activeMarkManager){try{activeMarkManager.close()}catch(_){}activeMarkManager=null;}
+ if(activeTickerManager){try{activeTickerManager.close()}catch(_){}activeTickerManager=null;}
  activeDepthManagers=[];$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
  $('status').textContent='Получаю список контрактов и рыночные данные через WebSocket API…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
-  const [exchange,tickersRaw]=await Promise.all([
-   futuresApi.request('exchangeInfo'),
-   futuresApi.request('ticker.24hr')
-  ]);
-  const eligibleSymbols=new Set(exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT').map(s=>s.symbol));
-  const tickers=Array.isArray(tickersRaw)?tickersRaw:(tickersRaw&&Array.isArray(tickersRaw.tickers)?tickersRaw.tickers:[tickersRaw]);
-  // Сохраняем прежний отбор: только активные USDT perpetual, ТОП-100 по quoteVolume 24ч.
-  const contracts=tickers
-   .filter(t=>t&&eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
-   .sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume))
-   .slice(0,100)
-   .map(t=>({symbol:t.symbol,t,p:null}));
+  $('status').textContent='Собираю ТОП-100 из потока 24ч тикеров Futures…';
+  const tickerManager=createFuturesTickerStream();activeTickerManager=tickerManager;
+  const tickers=await tickerManager.start();
+  const contracts=tickers.map(t=>({symbol:t.symbol,t,p:null}));
   if(!contracts.length)throw new Error('Binance не вернул подходящие USDT perpetual контракты');
   const markManager=createFuturesMarkPriceStream();
   activeMarkManager=markManager;
   await markManager.start(contracts.map(x=>x.symbol));
   for(const contract of contracts)contract.p=markManager.get(contract.symbol);
   contractsCount=contracts.length;
-  $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+'. Загружаю свечи…';
-  let cursor=0,done=0,ok=0,errors=0;const rows=[],errorSamples=[];
-  async function worker(){
-   while(true){const idx=cursor++;if(idx>=contracts.length)return;const x=contracts[idx];
-    try{
-     const raw=await futuresApi.request('klines',{symbol:x.symbol,interval:'1m',limit:350});
-     const now=Date.now();
-     const candles=raw.filter(k=>Array.isArray(k)&&Number(k[6])+1<=now)
-      .slice(-340).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),tradeCount:Number(k[8]),buyQuote:Number(k[10])}))
-      .filter(k=>k.end>k.start&&k.close>0&&Number.isFinite(k.quoteVolume)&&Number.isFinite(k.tradeCount)&&Number.isFinite(k.buyQuote));
-     if(candles.length<329)throw new Error('нужно минимум 329 закрытых свечей, получено: '+candles.length);
-     rows.push(calc(x.symbol,candles,x.t,x.p));ok++;
-    }catch(e){errors++;if(errorSamples.length<5)errorSamples.push(x.symbol+': '+e.message)}
-    done++;if(done%10===0||done===contracts.length)$('status').textContent='Свечи: '+done+'/'+contracts.length+' · ошибок '+errors;
-   }
-  }
-  await Promise.all(Array.from({length:CONCURRENCY},worker));
+  $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+' · подключаю минутные потоки…';
+  const rows=contracts.map(x=>({
+   symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
+   lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),pressure:Array(6).fill(null),
+   candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
+   orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
+  }));
+  const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
   // Далее сортируем весь список только по перевесу покупок над продажами.
   // Стаканы Futures и Spot рассчитываются для каждой полученной монеты.
@@ -538,14 +553,15 @@ async function scan(){
     const readyS=activeDepthManagers[1].compute();
     const livePrices=activePriceManager?activePriceManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
+    const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
-  const stamp=rows.length?new Date(Math.max(...rows.map(x=>x.candleEnd))).toLocaleString():'—';
-  $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance USD-M Futures WebSocket API + WebSocket streams';
+  const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
+  $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance WebSocket API + WebSocket streams';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · свечи '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+' · Spot стаканы '+spotBookOk+'/'+contracts.length+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · kline-потоки '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+' · Spot стаканы '+spotBookOk+'/'+contracts.length+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
