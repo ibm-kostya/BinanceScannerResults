@@ -467,6 +467,7 @@ function createTradeStream(rows){
  const bySymbol=new Map(rows.map(row=>{
   row._tradeCounts=new Uint32Array(size);
   row._tradeSeconds=new Int32Array(size);row._tradeSeconds.fill(-1);
+  row._lastTradeSecond=0;row._tradeMessageCount=0;
   row.tradeChanges=Array(12).fill(null);
   return [row.symbol,row];
  }));
@@ -480,10 +481,11 @@ function createTradeStream(rows){
   const second=Math.floor(eventTime/1000),slot=((second%size)+size)%size;
   if(row._tradeSeconds[slot]!==second){row._tradeSeconds[slot]=second;row._tradeCounts[slot]=0;}
   row._tradeCounts[slot]++;
+  row._lastTradeSecond=second;row._tradeMessageCount++;
  }
  function compute(){
   const nowSecond=Math.floor(Date.now()/1000);
-  if(nowSecond===lastComputeSecond)return rows.length;
+  if(nowSecond===lastComputeSecond)return tradeStatus();
   lastComputeSecond=nowSecond;
   const thresholds=PRICE_WINDOWS.map(minutes=>Math.ceil(minutes*60));
   for(const row of rows){
@@ -498,10 +500,14 @@ function createTradeStream(rows){
    }
    row.tradeChanges=rates.slice(1).map((rate,i)=>pct(rates[i],rate)).reverse();
   }
-  return rows.length;
+  return tradeStatus();
+ }
+ function tradeStatus(){
+  const nowSecond=Math.floor(Date.now()/1000);
+  return {activeSymbols:rows.filter(row=>row._lastTradeSecond&&nowSecond-row._lastTradeSecond<=10).length,receivedMessages:rows.reduce((sum,row)=>sum+row._tradeMessageCount,0)};
  }
  async function start(){
-  if(!rows.length)return 0;
+  if(!rows.length)return {activeSymbols:0,receivedMessages:0};
   await new Promise((resolve,reject)=>{
    let settled=false;
    socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
@@ -579,11 +585,11 @@ async function scan(){
     const readyF=activeDepthManagers[0].compute();
     const readyS=activeDepthManagers[1].compute();
     const livePrices=activePriceManager?activePriceManager.compute():0;
-    const liveTrades=activeTradeManager?activeTradeManager.compute():0;
+    const liveTrades=activeTradeManager?activeTradeManager.compute():{activeSymbols:0,receivedMessages:0};
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · сделки '+liveTrades+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · сделки: активны '+liveTrades.activeSymbols+'/'+lastRows.length+', сообщений '+liveTrades.receivedMessages+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
   const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
