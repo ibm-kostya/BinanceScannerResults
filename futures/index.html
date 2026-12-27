@@ -459,7 +459,7 @@ function average(candles,minutes,field){
  return covered>=minutes*60000*.995&&covered>0?sum/covered:null;
 }
 function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
-// Счётчик отдельных исполненных Futures-сделок по секундам.
+// Счётчик агрегированных Futures-сделок по секундам.
 // Для каждого окна считаем среднее число сделок в секунду и сравниваем
 // соседние окна так же, как сравниваются соседние ценовые окна.
 function createTradeStream(rows){
@@ -471,7 +471,7 @@ function createTradeStream(rows){
   row.tradeChanges=Array(12).fill(null);
   return [row.symbol,row];
  }));
- const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
  let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0;
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
