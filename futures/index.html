@@ -55,7 +55,7 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:3597px;
+ width:2037px;
  min-width:100%;
  table-layout:fixed;
 }
@@ -106,8 +106,8 @@ th:nth-child(3),td:nth-child(3){
 }
 
 /* Единая ширина числовых столбцов таблицы */
-th:nth-child(n+3):nth-child(-n+68),
-td:nth-child(n+3):nth-child(-n+68){
+th:nth-child(n+3):nth-child(-n+38),
+td:nth-child(n+3):nth-child(-n+38){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -138,13 +138,7 @@ th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
 th:nth-child(26),td:nth-child(26),
-th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44),
-th:nth-child(50),td:nth-child(50),
-th:nth-child(56),td:nth-child(56),
-th:nth-child(62),td:nth-child(62),
-th:nth-child(68),td:nth-child(68){
+th:nth-child(38),td:nth-child(38){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -159,7 +153,6 @@ th:nth-child(68),td:nth-child(68){
 (()=> {
 'use strict';
 const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
-const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
 const PRICE_WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873,29.56941716,47.84331697,77.41048685,125.2501677,202.6547714,327.905];
 const $=id=>document.getElementById(id);
 let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
@@ -212,15 +205,8 @@ function createFuturesPriceStream(rows){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
-  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
-  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
-  const sells=volumes.map((v,i)=>v==null||buys[i]==null?null:v-buys[i]);
-  const volumeTotalDiff=volumes.slice(0,6).map((v,i)=>v==null||volumes[i+1]==null?null:v-volumes[i+1]);
-  const volumeBuyDiff=buys.slice(0,6).map((v,i)=>v==null||buys[i+1]==null?null:v-buys[i+1]);
-  const volumeSellDiff=sells.slice(0,6).map((v,i)=>v==null||sells[i+1]==null?null:v-sells[i+1]);
-  const pressurePoints=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null);
-  row.pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:v-pressurePoints[i+1]);
-  row.volumeTotalDiff=volumeTotalDiff;row.volumeBuyDiff=volumeBuyDiff;row.volumeSellDiff=volumeSellDiff;
+  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+  row.volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -228,7 +214,7 @@ function createFuturesPriceStream(rows){
   const data=msg.data||msg,k=data&&data.k;if(!k||k.i!=='1m')return;
   const row=bySymbol.get(String(k.s||'').toUpperCase());if(!row)return;
   const start=Number(k.t),now=Date.now();
-  const candle={start,end:k.x?Number(k.T)+1:Math.min(now,Number(k.T)+1),close:Number(k.c),quoteVolume:Number(k.q),tradeCount:Number(k.n),buyQuote:Number(k.Q)};
+  const candle={start,end:k.x?Number(k.T)+1:Math.min(now,Number(k.T)+1),close:Number(k.c),quoteVolume:Number(k.q),tradeCount:Number(k.n)};
   if(!Number.isFinite(start)||!Number.isFinite(candle.close)||candle.close<=0)return;
   const history=row._priceCandles,last=history[history.length-1];
   if(last&&last.start===start)history[history.length-1]=candle;
@@ -490,19 +476,13 @@ function averageVolume(candles,minutes,field){
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
- const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
- const sells=volumes.map((v,i)=>v==null||buys[i]==null?null:v-buys[i]);
- const volumeTotalDiff=volumes.slice(0,6).map((v,i)=>v==null||volumes[i+1]==null?null:v-volumes[i+1]);
- const volumeBuyDiff=buys.slice(0,6).map((v,i)=>v==null||buys[i+1]==null?null:v-buys[i+1]);
- const volumeSellDiff=sells.slice(0,6).map((v,i)=>v==null||sells[i+1]==null?null:v-sells[i+1]);
+ const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
+ const volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const pressurePoints=buys.map((buy,i)=>volumes[i]>0?(2*buy-volumes[i])/volumes[i]*100:null);
- const pressure=pressurePoints.slice(0,6).map((v,i)=>v==null||pressurePoints[i+1]==null?null:v-pressurePoints[i+1]);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,pressure,volumeTotalDiff,volumeBuyDiff,volumeSellDiff,candleEnd:last.end,candleCount:candles.length,
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,candleEnd:last.end,candleCount:candles.length,
  _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
 }
 async function scan(){
@@ -529,8 +509,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),pressure:Array(6).fill(null),
-   volumeTotalDiff:Array(6).fill(null),volumeBuyDiff:Array(6).fill(null),volumeSellDiff:Array(6).fill(null),
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
@@ -538,13 +517,7 @@ async function scan(){
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
   // Далее сортируем весь список только по перевесу покупок над продажами.
   // Стаканы Futures и Spot рассчитываются для каждой полученной монеты.
-  const bookCandidates=rows.slice().sort((a,b)=>{
-   const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
-   const af=Number.isFinite(av),bf=Number.isFinite(bv);
-   if(!af)return bf?1:0;
-   if(!bf)return -1;
-   return bv-av;
-  });
+  const bookCandidates=rows.slice();
   for(const row of rows){
    row.orderBookChanges=[null,null,null,null,null,null];
    row.spotOrderBookChanges=[null,null,null,null,null,null];
@@ -651,9 +624,9 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)),...Array.from({length:6},(_,i)=>'Общий объём Δ'+(i+1)+' USDT/мин'),...Array.from({length:6},(_,i)=>'Покупки Δ'+(i+1)+' USDT/мин'),...Array.from({length:6},(_,i)=>'Продажи Δ'+(i+1)+' USDT/мин')];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null)),...(x.volumeTotalDiff||Array(6).fill(null)),...(x.volumeBuyDiff||Array(6).fill(null)),...(x.volumeSellDiff||Array(6).fill(null))];
- const scales=Array.from({length:49},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(12-i)+' %')];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.volumeChanges||Array(12).fill(null))];
+ const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
