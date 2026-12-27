@@ -472,12 +472,17 @@ function createTradeStream(rows){
   return [row.symbol,row];
  }));
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
- let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0;
+ let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0,rawMessages=0,matchedMessages=0,badMessages=0,lastEventType='',lastSymbol='',socketCloseInfo='';
  function onMessage(event){
-  let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
-  const data=msg.data||msg,row=bySymbol.get(String(data.s||'').toUpperCase());
-  if(!row)return;
-  const eventTime=Number(data.T);if(!Number.isFinite(eventTime))return;
+  rawMessages++;
+  let msg;try{msg=JSON.parse(event.data)}catch(_){badMessages++;return;}
+  const data=msg.data||msg;
+  lastEventType=String(data.e||msg.e||'unknown');
+  lastSymbol=String(data.s||'');
+  const row=bySymbol.get(lastSymbol.toUpperCase());
+  if(!row){badMessages++;return;}
+  const eventTime=Number(data.T);if(!Number.isFinite(eventTime)){badMessages++;return;}
+  matchedMessages++;
   const second=Math.floor(eventTime/1000),slot=((second%size)+size)%size;
   if(row._tradeSeconds[slot]!==second){row._tradeSeconds[slot]=second;row._tradeCounts[slot]=0;}
   row._tradeCounts[slot]++;
@@ -504,7 +509,7 @@ function createTradeStream(rows){
  }
  function tradeStatus(){
   const nowSecond=Math.floor(Date.now()/1000);
-  return {activeSymbols:rows.filter(row=>row._lastTradeSecond&&nowSecond-row._lastTradeSecond<=10).length,receivedMessages:rows.reduce((sum,row)=>sum+row._tradeMessageCount,0)};
+  return {activeSymbols:rows.filter(row=>row._lastTradeSecond&&nowSecond-row._lastTradeSecond<=10).length,receivedMessages:rows.reduce((sum,row)=>sum+row._tradeMessageCount,0),rawMessages,matchedMessages,badMessages,lastEventType,lastSymbol,socketCloseInfo};
  }
  async function start(){
   if(!rows.length)return {activeSymbols:0,receivedMessages:0};
@@ -515,7 +520,7 @@ function createTradeStream(rows){
    socket.onopen=()=>{if(settled)return;settled=true;streamStartSecond=Math.floor(Date.now()/1000);clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
    socket.onmessage=onMessage;
-   socket.onclose=()=>{if(!closed)for(const row of rows)row._tradeStreamDisconnected=true;};
+   socket.onclose=event=>{socketCloseInfo='close '+event.code+(event.reason?' '+event.reason:'');if(!closed)for(const row of rows)row._tradeStreamDisconnected=true;};
   });
   return compute();
  }
@@ -589,7 +594,7 @@ async function scan(){
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · сделки: активны '+liveTrades.activeSymbols+'/'+lastRows.length+', сообщений '+liveTrades.receivedMessages+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · aggTrade: кадров '+liveTrades.rawMessages+', совпало '+liveTrades.matchedMessages+', пропусков '+liveTrades.badMessages+', тип '+liveTrades.lastEventType+', символ '+liveTrades.lastSymbol+(liveTrades.socketCloseInfo?' ('+liveTrades.socketCloseInfo+')':'')+' · сделки: активны '+liveTrades.activeSymbols+'/'+lastRows.length+', сообщений '+liveTrades.receivedMessages+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
   const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
