@@ -116,7 +116,8 @@ td:nth-child(n+4):nth-child(-n+44){
  text-align:center;
 }
 
-/* Белые разделители блоков после расширения цены до 12 значений */
+/* Белые вертикальные полосы между блоками данных.
+   Внутренняя тень рисуется поверх цветного фона ячеек и не зависит от схлопывания границ. */
 th:nth-child(2),td:nth-child(2),
 th:nth-child(15),td:nth-child(15),
 th:nth-child(21),td:nth-child(21),
@@ -124,7 +125,8 @@ th:nth-child(27),td:nth-child(27),
 th:nth-child(33),td:nth-child(33),
 th:nth-child(39),td:nth-child(39),
 th:nth-child(45),td:nth-child(45){
- border-left:3px solid #fff !important;
+ border-left:0 !important;
+ box-shadow:inset 3px 0 0 #fff !important;
 }
 th:nth-child(14),td:nth-child(14),
 th:nth-child(20),td:nth-child(20),
@@ -133,7 +135,8 @@ th:nth-child(32),td:nth-child(32),
 th:nth-child(38),td:nth-child(38),
 th:nth-child(44),td:nth-child(44),
 th:nth-child(50),td:nth-child(50){
- border-right:3px solid #fff !important;
+ border-right:0 !important;
+ box-shadow:inset -3px 0 0 #fff !important;
 }
 
 tr:hover td{
