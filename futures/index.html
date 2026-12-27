@@ -466,11 +466,15 @@ async function scan(){
  activeDepthManagers=[];$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
  $('status').textContent='Получаю список контрактов и рыночные данные через WebSocket API…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
-  const tickersRaw=await futuresApi.request('ticker.24hr');
+  const [exchange,tickersRaw]=await Promise.all([
+   futuresApi.request('exchangeInfo'),
+   futuresApi.request('ticker.24hr')
+  ]);
+  const eligibleSymbols=new Set(exchange.symbols.filter(s=>s.status==='TRADING'&&s.contractType==='PERPETUAL'&&s.quoteAsset==='USDT'&&s.marginAsset==='USDT').map(s=>s.symbol));
   const tickers=Array.isArray(tickersRaw)?tickersRaw:(tickersRaw&&Array.isArray(tickersRaw.tickers)?tickersRaw.tickers:[tickersRaw]);
-  // USDⓈ-M perpetual symbols are USDT-quoted and have no dated-contract suffix.
+  // Сохраняем прежний отбор: только активные USDT perpetual, ТОП-100 по quoteVolume 24ч.
   const contracts=tickers
-   .filter(t=>t&&/^[A-Z0-9]+USDT$/.test(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
+   .filter(t=>t&&eligibleSymbols.has(t.symbol)&&Number(t.lastPrice)>0&&Number(t.quoteVolume)>0)
    .sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume))
    .slice(0,100)
    .map(t=>({symbol:t.symbol,t,p:null}));
