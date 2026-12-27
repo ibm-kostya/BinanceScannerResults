@@ -105,7 +105,7 @@ th:nth-child(3),td:nth-child(3){
  max-width:75px;
 }
 
-/* Единая ширина числовых столбцов таблицы */
+/* Единая ширина всех числовых столбцов во всех блоках, включая Fibonacci */
 th:nth-child(n+3):nth-child(-n+50),
 td:nth-child(n+3):nth-child(-n+50){
  width:52px;
@@ -129,18 +129,6 @@ tr:hover td{
  .tablewrap{max-height:none;overflow:visible;overscroll-behavior:auto;touch-action:pan-x pan-y pinch-zoom}
 }
 
-
-/* Белые вертикальные разделители 5px — физическая граница блоков */
-th:nth-child(2),td:nth-child(2),
-th:nth-child(14),td:nth-child(14),
-th:nth-child(20),td:nth-child(20),
-th:nth-child(26),td:nth-child(26),
-th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44){
- box-shadow:none!important;
- border-right:5px solid #fff!important;
-}
 </style></head><body>
 <h1>Система Ниппель</h1>
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
