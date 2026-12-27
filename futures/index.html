@@ -266,14 +266,9 @@ async function scan(){
    }
   }
   await Promise.all(Array.from({length:CONCURRENCY},worker));
-  // Сначала выбран топ-100 по 24-часовому quoteVolume. Затем оставляем только положительный «Объём % 1».
-  const beforeVolume1Filter=rows.length;
-  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.volume1)&&row.volume1>0));
-  // Дополнительный фильтр: оставляем только монеты с положительным Trade Count % 1.
-  const beforeTradeCountFilter=rows.length;
-  rows.splice(0,rows.length,...rows.filter(row=>Number.isFinite(row.tradeChanges&&row.tradeChanges[0])&&row.tradeChanges[0]>0));
-  // После фильтров volume1 > 0 и Trade Count % 1 > 0 сортируем все оставшиеся монеты по покупкам.
-  // Стаканы Futures и Spot рассчитываются для каждой оставшейся монеты без лимита по количеству.
+  // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
+  // Далее сортируем весь список только по перевесу покупок над продажами.
+  // Стаканы Futures и Spot рассчитываются для каждой полученной монеты.
   const bookCandidates=rows.slice().sort((a,b)=>{
    const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
    const af=Number.isFinite(av),bf=Number.isFinite(bv);
