@@ -571,14 +571,42 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
+function priceFibonacciSortMetrics(row){
+ const changes=row.priceChanges||[];
+ // priceChanges хранится от длинного окна к короткому; анализируем от короткого к длинному.
+ const sequence=changes.slice().reverse().map(v=>v==null||!Number.isFinite(Number(v))?null:Number(v));
+ const first=sequence.find(v=>v!==null&&v!==0);
+ const direction=first==null?0:Math.sign(first);
+ let strength=0,weightTotal=0,fibScore=0,fibWeight=0;
+ for(let i=0;i<sequence.length;i++){
+  const v=sequence[i];
+  if(v===null)continue;
+  const weight=1/(i+1);
+  strength+=Math.abs(v)*weight;
+  weightTotal+=weight;
+  if(i===0)continue;
+  const prev=sequence[i-1];
+  if(prev===null||prev===0||v===0)continue;
+  const ratio=Math.abs(v/prev);
+  const distance=Math.min(Math.abs(Math.log(ratio/0.6180339887498948)),Math.abs(Math.log(ratio/1.618033988749895)));
+  const fit=Math.exp(-distance);
+  const pairWeight=Math.min(Math.abs(prev),Math.abs(v))*weight;
+  fibScore+=fit*pairWeight;
+  fibWeight+=pairWeight;
+ }
+ const averageStrength=weightTotal?strength/weightTotal:0;
+ const fibonacciFit=fibWeight?fibScore/fibWeight:0;
+ return {direction,score:averageStrength*(0.5+0.5*fibonacciFit),averageStrength,fibonacciFit};
+}
 function render(rows,preserveScroll=false){
- // Сортировка по перевесу агрессивных покупок: максимум «Покупки−продажи 1» сверху.
+ // Положительные и отрицательные движения разделены по направлению первой короткой ценовой точки.
+ // Внутри каждой группы выше сильнее движение с лучшим соответствием пропорциям Фибоначчи по всему ряду.
+ const metrics=new Map(rows.map(row=>[row,priceFibonacciSortMetrics(row)]));
  rows=rows.slice().sort((a,b)=>{
-  const av=Number(a.pressure&&a.pressure[0]),bv=Number(b.pressure&&b.pressure[0]);
-  const af=Number.isFinite(av),bf=Number.isFinite(bv);
-  if(!af)return bf?1:0;
-  if(!bf)return -1;
-  return bv-av;
+  const ma=metrics.get(a),mb=metrics.get(b);
+  if(ma.direction!==mb.direction)return mb.direction-ma.direction;
+  if(ma.direction===0)return 0;
+  return mb.score-ma.score||mb.averageStrength-ma.averageStrength;
  });
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
