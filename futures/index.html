@@ -60,6 +60,15 @@ table{
  table-layout:fixed;
 }
 
+/* Принудительно убираем любые вертикальные белые поля и разделители ячеек */
+table{border-collapse:collapse!important;border-spacing:0!important}
+th,td{
+ border-left:0!important;
+ border-right:0!important;
+ outline:0!important;
+ box-shadow:none!important;
+}
+
 th,td{
  padding:7px 10px;
  overflow:hidden;
