@@ -479,7 +479,9 @@ function averageVolume(candles,minutes,field){
 function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
  const pairs=[];
  for(let i=0;i<12;i++){
-  const p=Number(priceChanges&&priceChanges[i]),v=Number(volumeChanges&&volumeChanges[i]);
+  const rawP=priceChanges&&priceChanges[i],rawV=volumeChanges&&volumeChanges[i];
+  if(rawP==null||rawV==null||rawP===''||rawV==='')continue;
+  const p=Number(rawP),v=Number(rawV);
   if(Number.isFinite(p)&&Number.isFinite(v))pairs.push({p,v,index:i});
  }
  if(!pairs.length)return [null,null,null,null];
