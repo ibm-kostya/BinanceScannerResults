@@ -106,8 +106,8 @@ th:nth-child(3),td:nth-child(3){
 }
 
 /* Числовые столбцы */
-th:nth-child(n+4):nth-child(-n+39),
-td:nth-child(n+4):nth-child(-n+33){
+th:nth-child(n+4):nth-child(-n+50),
+td:nth-child(n+4):nth-child(-n+44){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -162,7 +162,9 @@ tr:hover td{
 const API='https://fapi.binance.com', SPOT_API='https://data-api.binance.vision';
 const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873];
+const PRICE_WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873,29.56941716,47.84331697,77.41048685,125.2501677,202.6547714,327.905];
 const FIB=[1,.6180339887498948,.3819660112501051,.23606797749978964,.1458980337503154,.0901699437494742];
+const PRICE_FIB=Array.from({length:12},(_,i)=>Math.pow(.6180339887498948,i));
 const $=id=>document.getElementById(id);
 let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
@@ -197,10 +199,10 @@ function averageVolume(candles,minutes,field){
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
 function calc(symbol,candles,ticker,premium){
- const prices=WINDOWS.map(w=>average(candles,w,'close'));
+ const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
  const volumes=WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
  const buys=WINDOWS.map(w=>averageVolume(candles,w,'buyQuote'));
- const center=prices[0], priceChanges=prices.slice(1).map(v=>center&&v?(center-v)/v*100:null);
+ const priceChanges=prices.slice(1).map((v,i)=>pct(prices[i],v));
  const trades=WINDOWS.map(w=>averageVolume(candles,w,'tradeCount'));
  const volumeValues=volumes.slice(1);
  const volumeChanges=volumes.slice(1).map(v=>Number.isFinite(volumes[0])&&Number.isFinite(v)&&v>0?(volumes[0]-v)/v*100:null);
@@ -233,12 +235,12 @@ async function scan(){
   async function worker(){
    while(true){const idx=cursor++;if(idx>=contracts.length)return;const x=contracts[idx];
     try{
-     const raw=await get('/fapi/v1/klines?symbol='+encodeURIComponent(x.symbol)+'&interval=1m&limit=25');
+     const raw=await get('/fapi/v1/klines?symbol='+encodeURIComponent(x.symbol)+'&interval=1m&limit=350');
      const now=Date.now();
      const candles=raw.filter(k=>Array.isArray(k)&&Number(k[6])+1<=now)
-      .slice(-20).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),tradeCount:Number(k[8]),buyQuote:Number(k[10])}))
+      .slice(-340).map(k=>({start:Number(k[0]),end:Number(k[6])+1,close:Number(k[4]),quoteVolume:Number(k[7]),tradeCount:Number(k[8]),buyQuote:Number(k[10])}))
       .filter(k=>k.end>k.start&&k.close>0&&Number.isFinite(k.quoteVolume)&&Number.isFinite(k.tradeCount)&&Number.isFinite(k.buyQuote));
-     if(candles.length<19)throw new Error('закрытых свечей: '+candles.length);
+     if(candles.length<329)throw new Error('нужно минимум 329 закрытых свечей, получено: '+candles.length);
      rows.push(calc(x.symbol,candles,x.t,x.p));ok++;
     }catch(e){errors++;if(errorSamples.length<5)errorSamples.push(x.symbol+': '+e.message)}
     done++;if(done%10===0||done===contracts.length)$('status').textContent='Свечи: '+done+'/'+contracts.length+' · ошибок '+errors;
@@ -331,22 +333,22 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:6},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Trade Count % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)), 'Fibonacci — цена','Fibonacci — стакан Futures','Fibonacci — стакан Spot','Fibonacci — объём','Fibonacci — сделки','Fibonacci — покупки/продажи'];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(6).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),...Array.from({length:6},(_,i)=>'Объём % '+(i+1)),...Array.from({length:6},(_,i)=>'Trade Count % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки−продажи '+(i+1)), 'Fibonacci — цена','Fibonacci — стакан Futures','Fibonacci — стакан Spot','Fibonacci — объём','Fibonacci — сделки','Fibonacci — покупки/продажи'];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),x.volume1,...(x.volumeChanges||Array(6).fill(null)).slice(1),...(x.tradeChanges||Array(6).fill(null)),...(x.pressure||Array(6).fill(null))];
  const fibValues=x=>[x.priceChanges,x.orderBookChanges,x.spotOrderBookChanges,[x.volume1,...(x.volumeChanges||[]).slice(1)],x.tradeChanges,x.pressure];
- const fibScore=values=>{let sum=0,weight=0;values.forEach((v,i)=>{const n=Number(v);if(v!==null&&v!==undefined&&v!==''&&Number.isFinite(n)){sum+=n*FIB[i];weight+=FIB[i];}});return weight?sum/weight:null;};
- const rowFibScores=x=>fibValues(x).map(fibScore);
- const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(col>=19&&col<=24?(x.volumeChanges&&x.volumeChanges[col-19]):vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const fibScore=(values,weights=FIB)=>{let sum=0,weight=0;values.forEach((v,i)=>{const n=Number(v),w=weights[i]??0;if(v!==null&&v!==undefined&&v!==''&&Number.isFinite(n)&&w>0){sum+=n*w;weight+=w;}});return weight?sum/weight:null;};
+ const rowFibScores=x=>[fibScore(x.priceChanges||[],PRICE_FIB),...fibValues(x).slice(1).map(v=>fibScore(v))];
+ const scales=Array.from({length:43},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const fibonacciScales=Array.from({length:6},(_,i)=>{const a=visible.map(x=>rowFibScores(x)[i]).filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]||1:1;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const colorForVolume=(v,index)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[20+index]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const colorForTrade=(v,index)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[26+index]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
+ const colorForVolume=(v,index)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[25+index]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
+ const colorForTrade=(v,index)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[31+index]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForFibonacci=(v,i)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const amount=.96*Math.pow(clamp(Math.abs(n)/(fibonacciScales[i]||1),0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=19&&j<=24){const change=Number(x.volumeChanges&&x.volumeChanges[j-19]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=25&&j<=30){const change=Number(x.tradeChanges&&x.tradeChanges[j-25]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=6?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
+  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{if(j>=25&&j<=30){const change=Number(x.volumeChanges&&x.volumeChanges[j-25]);return '<td style="background:'+colorForVolume(change,j-20)+';color:#fff">'+fmtCell(v,j+1)+'</td>';}if(j>=31&&j<=36){const change=Number(x.tradeChanges&&x.tradeChanges[j-31]);return '<td style="background:'+colorForTrade(change,j-26)+';color:#fff">'+fmtCell(v,j+1)+'</td>'; }const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');const fibCells=rowFibScores(x).map((v,i)=>'<td style="background:'+colorForFibonacci(v,i)+';color:#fff">'+fmtCell(v,i)+'</td>').join('');out+='<tr><td>'+x.ticker+'</td>'+cells+fibCells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
