@@ -475,7 +475,7 @@ function createTradeStream(rows){
   row.tradeChanges=Array(6).fill(null);
   return [row.symbol,row];
  }));
- const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
  let socket=null,closed=false,lastComputeSecond=0,streamStartSecond=0,rawMessages=0,matchedMessages=0,badMessages=0,lastEventType='',lastSymbol='',socketCloseInfo='',reconnectTimer=null,reconnectAttempts=0;
  function clearHistory(){
   for(const row of rows){row._tradeCounts.fill(0);row._tradeSeconds.fill(-1);row._lastTradeSecond=0;row.tradeChanges=Array(6).fill(null);}
@@ -495,8 +495,11 @@ function createTradeStream(rows){
   matchedMessages++;
   const second=Math.floor(eventTime/1000),slot=((second%size)+size)%size;
   if(row._tradeSeconds[slot]!==second){row._tradeSeconds[slot]=second;row._tradeCounts[slot]=0;}
-  row._tradeCounts[slot]++;
-  row._lastTradeSecond=second;row._tradeMessageCount++;
+  // aggTrade groups fills; f..l gives the count of underlying market trades.
+  const firstTradeId=Number(data.f),lastTradeId=Number(data.l);
+  const executions=Number.isFinite(firstTradeId)&&Number.isFinite(lastTradeId)&&lastTradeId>=firstTradeId?lastTradeId-firstTradeId+1:1;
+  row._tradeCounts[slot]+=executions;
+  row._lastTradeSecond=second;row._tradeMessageCount+=executions;
  }
  function compute(){
   const nowSecond=Math.floor(Date.now()/1000);
