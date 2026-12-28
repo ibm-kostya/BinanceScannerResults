@@ -108,9 +108,6 @@ tr:hover td{
  filter:brightness(1.16);
 }
 
-/* Белая линия фиксированного центра: после 50-й строки таблицы */
-#tbl tbody tr:nth-child(50) td{border-bottom:3px solid #fff!important;}
-
 .muted{
  color:#c3ccd5;
 }
@@ -190,17 +187,23 @@ function createFuturesPriceStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@kline_1m').join('/');
  let socket=null,closed=false;
- function recalc(row){
+ function recalc(row,closedCandle=false){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
+  // Объёмные окна уже развёрнуты в тот же порядок, что и 12 ценовых точек.
+  // В таблице объём показывается в обратном порядке, но для расчёта пары уже выровнены.
   row.volumeChanges=PRICE_WINDOWS.slice(1).map(w=>{
    const net=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'netQuoteVolume');
    const total=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'quoteVolume');
    return net==null||total==null||total<=0?null:net/total*100;
   }).reverse();
-  row.priceImpactChanges=row.priceChanges.map((price,i)=>price==null||row.volumeChanges[i]==null||Math.abs(row.volumeChanges[i])<0.000001?null:price/row.volumeChanges[i]);
-  row.priceVolumeMetrics=calculatePriceVolumeMetrics(row.priceChanges,row.volumeChanges);
+  row.currentCorrelation=calculatePriceVolumeCorrelation(row.priceChanges,row.volumeChanges);
+  if(closedCandle&&row.currentCorrelation!=null&&row._lastCorrelationCandleStart!==candles[candles.length-1].start){
+   row.correlationHistory.shift();
+   row.correlationHistory.push(row.currentCorrelation);
+   row._lastCorrelationCandleStart=candles[candles.length-1].start;
+  }
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -217,7 +220,7 @@ function createFuturesPriceStream(rows){
   if(last&&last.start===start)history[history.length-1]=candle;
   else if(!last||start>last.start)history.push(candle);else return;
   if(history.length>340)history.splice(0,history.length-340);
-  row._livePrice=candle.close;row.lastPrice=candle.close;recalc(row);
+  row._livePrice=candle.close;row.lastPrice=candle.close;recalc(row,Boolean(k.x));
  }
  function compute(){let ready=0;for(const row of rows)if(recalc(row))ready++;return ready;}
  async function start(){
@@ -490,58 +493,27 @@ function sumVolumeBetweenWindows(candles,fromMinutes,toMinutes,field){
   const denominator=Math.abs(current)+Math.abs(previous);
   return denominator===0?0:(current-previous)/denominator*100;
  }
-function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
+function calculatePriceVolumeCorrelation(priceChanges,volumeChanges){
+ // Одна корреляция Пирсона по всем 12 согласованным парам ценовых и объёмных окон.
+ // Если хотя бы одна пара отсутствует, корреляция пока не формируется.
+ if(!Array.isArray(priceChanges)||!Array.isArray(volumeChanges)||priceChanges.length!==12||volumeChanges.length!==12)return null;
  const pairs=[];
  for(let i=0;i<12;i++){
-  const rawP=priceChanges&&priceChanges[i],rawV=volumeChanges&&volumeChanges[i];
-  if(rawP==null||rawV==null||rawP===''||rawV==='')continue;
-  const p=Number(rawP),v=Number(rawV);
-  if(Number.isFinite(p)&&Number.isFinite(v))pairs.push({p,v,index:i});
+  const p=priceChanges[i],v=volumeChanges[i];
+  if(p==null||v==null||p===''||v==='')return null;
+  const price=Number(p),volume=Number(v);
+  if(!Number.isFinite(price)||!Number.isFinite(volume))return null;
+  pairs.push({price,volume});
  }
- if(!pairs.length)return [null,null,null,null];
- let correlation=null,regression=null,mutualInformation=null;
- if(pairs.length>=3){
-  const n=pairs.length,meanP=pairs.reduce((s,x)=>s+x.p,0)/n,meanV=pairs.reduce((s,x)=>s+x.v,0)/n;
-  let cov=0,varP=0,varV=0;
-  for(const x of pairs){const dp=x.p-meanP,dv=x.v-meanV;cov+=dp*dv;varP+=dp*dp;varV+=dv*dv;}
-  if(varP>0&&varV>0){
-   correlation=Math.max(-1,Math.min(1,cov/Math.sqrt(varP*varV)));
-   // OLS: изменение цены на каждый 1% изменения объёма.
-   regression=cov/varV;
-  }
-  const discretize=key=>{
-   const sorted=pairs.map(x=>x[key]).sort((a,b)=>a-b);
-   const q1=sorted[Math.floor((n-1)/3)],q2=sorted[Math.floor(2*(n-1)/3)];
-   return pairs.map(x=>x[key]<=q1?0:x[key]<=q2?1:2);
-  };
-  const bx=discretize('p'),by=discretize('v'),cx=[0,0,0],cy=[0,0,0],joint=Array.from({length:3},()=>[0,0,0]);
-  for(let i=0;i<n;i++){cx[bx[i]]++;cy[by[i]]++;joint[bx[i]][by[i]]++;}
-  const entropy=counts=>{let h=0;for(const count of counts)if(count){const probability=count/n;h-=probability*Math.log(probability);}return h;};
-  const hp=entropy(cx),hv=entropy(cy);let mi=0;
-  for(let a=0;a<3;a++)for(let b=0;b<3;b++)if(joint[a][b]){
-   const probability=joint[a][b]/n,pa=cx[a]/n,pb=cy[b]/n;
-   mi+=probability*Math.log(probability/(pa*pb));
-  }
-  const denominator=Math.sqrt(hp*hv);
-  mutualInformation=denominator>0?Math.max(0,Math.min(100,mi/denominator*100)):null;
+ const meanP=pairs.reduce((sum,x)=>sum+x.price,0)/12;
+ const meanV=pairs.reduce((sum,x)=>sum+x.volume,0)/12;
+ let covariance=0,varianceP=0,varianceV=0;
+ for(const x of pairs){
+  const dp=x.price-meanP,dv=x.volume-meanV;
+  covariance+=dp*dv;varianceP+=dp*dp;varianceV+=dv*dv;
  }
- // Фибоначчи: отдельно суммируем изменения цены и объёма с одинаковыми весами,
- // затем складываем два готовых результата. Отрицательный объём уменьшает итог.
- // В массиве слева направо идут длинные -> короткие окна, поэтому вес 1
- // получает самая короткая/ближайшая точка, далее веса убывают с коэффициентом φ⁻¹.
- // Считаем по доступным парам; пропуск не сдвигает веса остальных точек.
- let priceFibonacci=0,volumeFibonacci=0,weight=1;
- const fibRatio=0.6180339887498948;
- for(let i=11;i>=0;i--){
-  const x=pairs.find(point=>point.index===i);
-  if(x){
-   priceFibonacci+=x.p*weight;
-   volumeFibonacci+=x.v*weight;
-  }
-  weight*=fibRatio;
- }
- const fibonacci=priceFibonacci+volumeFibonacci;
- return [correlation,regression,mutualInformation,fibonacci];
+ if(varianceP===0||varianceV===0)return null;
+ return Math.max(-1,Math.min(1,covariance/Math.sqrt(varianceP*varianceV)));
 }
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
@@ -551,12 +523,11 @@ function calc(symbol,candles,ticker,premium){
   return net==null||total==null||total<=0?null:net/total*100;
  }).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const priceImpactChanges=priceChanges.map((price,i)=>price==null||volumeChanges[i]==null||Math.abs(volumeChanges[i])<0.000001?null:price/volumeChanges[i]);
- const priceVolumeMetrics=calculatePriceVolumeMetrics(priceChanges,volumeChanges);
+ const currentCorrelation=calculatePriceVolumeCorrelation(priceChanges,volumeChanges);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,priceImpactChanges,priceVolumeMetrics,candleEnd:last.end,candleCount:candles.length,
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,currentCorrelation,correlationHistory:Array(12).fill(null),_lastCorrelationCandleStart:null,candleEnd:last.end,candleCount:candles.length,
  _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
 }
 async function scan(){
@@ -583,7 +554,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),priceImpactChanges:Array(12).fill(null),
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentCorrelation:null,correlationHistory:Array(12).fill(null),_lastCorrelationCandleStart:null,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
@@ -635,69 +606,35 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
-function priceVolumeConfirmationMetrics(row){
- const prices=row.priceChanges||[],volumes=row.volumeChanges||[];
- // Both arrays run from long windows to short windows.
- // Fibonacci weight 1 belongs to the shortest window; each next weight is multiplied by phi^-1.
- // Signed volume percentage: positive means buy pressure is strengthening,
- // negative means sell pressure is strengthening. Price magnitude scales each point.
- let score=0,weightTotal=0,confirmedPoints=0,weight=1;
- const fibRatio=0.6180339887498948;
- for(let i=11;i>=0;i--){
-  const p=Number(prices[i]),v=Number(volumes[i]);
-  if(prices[i]!=null&&volumes[i]!=null&&Number.isFinite(p)&&Number.isFinite(v)&&v!==0&&p!==0){
-   score+=Math.sign(v)*Math.min(Math.abs(p),Math.abs(v))*weight;
-   weightTotal+=weight;
-   confirmedPoints++;
-  }
-  weight*=fibRatio;
- }
- const averageStrength=weightTotal?Math.abs(score)/weightTotal:0;
- return {direction:score>0?1:score<0?-1:0,score,averageStrength,confirmedPoints};
-}
 function render(rows,preserveScroll=false){
- // Фиксированный центр — граница после строки 50. Сильнейший рост — в строке 50,
- // сильнейшее падение — в строке 51. При перевесе избыток занимает свободную половину с внешнего края.
- // Метрики пересчитываются при каждом render() из живого WebSocket-цикла.
- const metrics=new Map(rows.map(row=>[row,priceVolumeConfirmationMetrics(row)]));
- const positive=rows.filter(row=>metrics.get(row).direction>0);
- const neutral=rows.filter(row=>metrics.get(row).direction===0);
- const negative=rows.filter(row=>metrics.get(row).direction<0);
- positive.sort((a,b)=>{
-  const ma=metrics.get(a),mb=metrics.get(b);
-  // Рост: слабый -> сильный, чтобы самый сильный оказался у центра.
-  return ma.averageStrength-mb.averageStrength||mb.confirmedPoints-ma.confirmedPoints;
+ // Сортировка по всему ряду: самая новая корреляция в столбце 12,
+ // затем столбцы 11..1. Пустые значения располагаются ниже рассчитанных.
+ rows=rows.slice().sort((a,b)=>{
+  const ah=a.correlationHistory||[],bh=b.correlationHistory||[];
+  for(let i=11;i>=0;i--){
+   const av=ah[i],bv=bh[i];
+   const aValid=av!=null&&Number.isFinite(Number(av));
+   const bValid=bv!=null&&Number.isFinite(Number(bv));
+   if(aValid!==bValid)return aValid?-1:1;
+   if(aValid){
+    const difference=Number(bv)-Number(av);
+    if(Math.abs(difference)>1e-12)return difference;
+   }
+  }
+  return 0;
  });
- negative.sort((a,b)=>{
-  const ma=metrics.get(a),mb=metrics.get(b);
-  // Падение: сильное -> слабое, начиная непосредственно от центра.
-  return mb.averageStrength-ma.averageStrength||mb.confirmedPoints-ma.confirmedPoints;
- });
- const positiveCore=positive.slice(-50);
- const positiveOverflow=positive.slice(0,Math.max(0,positive.length-50));
- const negativeCore=negative.slice(0,50);
- // Избыток падений переносим на верхнюю половину внешним краем к центру.
- const negativeOverflow=negative.slice(50).reverse();
- const upperNeutralCount=50-positiveCore.length-negativeOverflow.length;
- const lowerNeutralCount=50-negativeCore.length-positiveOverflow.length;
- const upperNeutral=neutral.slice(0,upperNeutralCount);
- const lowerNeutral=neutral.slice(upperNeutralCount,upperNeutralCount+lowerNeutralCount);
- // Верх: избыток падений у внешнего края, затем нейтральные, затем рост к центру.
- // Низ: падения от сильного к слабому, затем нейтральные, затем избыток роста к внешнему краю.
- rows=negativeOverflow.concat(upperNeutral,positiveCore,negativeCore,lowerNeutral,positiveOverflow.slice().reverse());
- if(rows.length!==100) throw new Error('Ошибка центрированной сортировки: ожидалось 100 строк, получено '+rows.length);
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Реакция цены '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.priceImpactChanges||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Корреляция '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.correlationHistory||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
  const scales=Array.from({length:49},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
+ const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j>=24&&j<=35?3:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
