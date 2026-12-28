@@ -494,19 +494,21 @@ function sumVolumeBetweenWindows(candles,fromMinutes,toMinutes,field){
   return denominator===0?0:(current-previous)/denominator*100;
  }
 function calculatePriceVolumeCorrelation(priceChanges,volumeChanges){
- // Одна корреляция Пирсона по всем 12 согласованным парам ценовых и объёмных окон.
- // Если хотя бы одна пара отсутствует, корреляция пока не формируется.
+ // Одна корреляция Пирсона по всем доступным согласованным парам из 12 окон.
+ // Начинаем расчёт, когда доступны минимум 3 пары; затем используем все доступные пары.
  if(!Array.isArray(priceChanges)||!Array.isArray(volumeChanges)||priceChanges.length!==12||volumeChanges.length!==12)return null;
  const pairs=[];
  for(let i=0;i<12;i++){
   const p=priceChanges[i],v=volumeChanges[i];
-  if(p==null||v==null||p===''||v==='')return null;
+  if(p==null||v==null||p===''||v==='')continue;
   const price=Number(p),volume=Number(v);
-  if(!Number.isFinite(price)||!Number.isFinite(volume))return null;
+  if(!Number.isFinite(price)||!Number.isFinite(volume))continue;
   pairs.push({price,volume});
  }
- const meanP=pairs.reduce((sum,x)=>sum+x.price,0)/12;
- const meanV=pairs.reduce((sum,x)=>sum+x.volume,0)/12;
+ const count=pairs.length;
+ if(count<3)return null;
+ const meanP=pairs.reduce((sum,x)=>sum+x.price,0)/count;
+ const meanV=pairs.reduce((sum,x)=>sum+x.volume,0)/count;
  let covariance=0,varianceP=0,varianceV=0;
  for(const x of pairs){
   const dp=x.price-meanP,dv=x.volume-meanV;
