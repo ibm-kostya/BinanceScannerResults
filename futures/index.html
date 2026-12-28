@@ -609,19 +609,28 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
- // Сортировка по всему ряду: самая новая корреляция в столбце 12,
- // затем столбцы 11..1. Пустые значения располагаются ниже рассчитанных.
- rows=rows.slice().sort((a,b)=>{
-  const ah=a.correlationHistory||[],bh=b.correlationHistory||[];
-  for(let i=11;i>=0;i--){
-   const av=ah[i],bv=bh[i];
-   const aValid=av!=null&&Number.isFinite(Number(av));
-   const bValid=bv!=null&&Number.isFinite(Number(bv));
-   if(aValid!==bValid)return aValid?-1:1;
-   if(aValid){
-    const difference=Number(bv)-Number(av);
-    if(Math.abs(difference)>1e-12)return difference;
+ // Сортировка по продолжительности положительной корреляции во времени.
+ // Сначала самая длинная непрерывная серия значений > 0.
+ // При равной длине сравниваем силу значений серии по убыванию, без среднего.
+ const positiveRun=history=>{
+  const values=(history||[]).map(v=>v==null||v===''?null:Number(v));
+  let best=[];
+  for(let i=0;i<values.length;){
+   if(!Number.isFinite(values[i])||values[i]<=0){i++;continue;}
+   const run=[];
+   while(i<values.length&&Number.isFinite(values[i])&&values[i]>0)run.push(values[i++]);
+   const sorted=run.slice().sort((a,b)=>b-a);
+   if(sorted.length>best.length||(sorted.length===best.length&&sorted.some((v,j)=>v>(best[j]??-Infinity)))){
+    best=sorted;
    }
+  }
+  return best;
+ };
+ rows=rows.slice().sort((a,b)=>{
+  const ar=positiveRun(a.correlationHistory),br=positiveRun(b.correlationHistory);
+  if(ar.length!==br.length)return br.length-ar.length;
+  for(let i=0;i<ar.length;i++){
+   if(Math.abs(ar[i]-br[i])>1e-12)return br[i]-ar[i];
   }
   return 0;
  });
