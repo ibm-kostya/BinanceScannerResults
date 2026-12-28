@@ -93,21 +93,9 @@ th:first-child,td:first-child{
  text-align:left;
 }
 
-th:nth-child(2),td:nth-child(2){
- width:75px;
- min-width:75px;
- max-width:75px;
-}
-
-th:nth-child(3),td:nth-child(3){
- width:75px;
- min-width:75px;
- max-width:75px;
-}
-
-/* Единая ширина числовых столбцов таблицы */
-th:nth-child(n+3):nth-child(-n+42),
-td:nth-child(n+3):nth-child(-n+42){
+/* Все числовые столбцы, включая 24ч %, имеют одинаковую ширину */
+th:nth-child(n+2):nth-child(-n+38),
+td:nth-child(n+2):nth-child(-n+38){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -133,7 +121,8 @@ tr:hover td{
 }
 
 
-/* Белые вертикальные разделители 5px — физическая граница блоков */
+/* Белые вертикальные разделители блоков; отдельная линия между тикером и 24ч */
+th:nth-child(1),td:nth-child(1),
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
@@ -616,38 +605,31 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
-function priceFibonacciSortMetrics(row){
- const changes=row.priceChanges||[];
- // priceChanges хранится от длинного окна к короткому; анализируем от короткого к длинному.
- const sequence=changes.slice().reverse().map(v=>v==null||!Number.isFinite(Number(v))?null:Number(v));
- const first=sequence.find(v=>v!==null&&v!==0);
- const direction=first==null?0:Math.sign(first);
- let strength=0,weightTotal=0,fibScore=0,fibWeight=0;
- for(let i=0;i<sequence.length;i++){
-  const v=sequence[i];
-  if(v===null)continue;
-  const weight=1/(i+1);
-  strength+=Math.abs(v)*weight;
-  weightTotal+=weight;
-  if(i===0)continue;
-  const prev=sequence[i-1];
-  if(prev===null||prev===0||v===0)continue;
-  const ratio=Math.abs(v/prev);
-  const distance=Math.min(Math.abs(Math.log(ratio/0.6180339887498948)),Math.abs(Math.log(ratio/1.618033988749895)));
-  const fit=Math.exp(-distance);
-  const pairWeight=Math.min(Math.abs(prev),Math.abs(v))*weight;
-  fibScore+=fit*pairWeight;
-  fibWeight+=pairWeight;
+function priceVolumeConfirmationMetrics(row){
+ const prices=row.priceChanges||[],volumes=row.volumeChanges||[];
+ // Both arrays run from long windows to short windows.
+ // Fibonacci weight 1 belongs to the shortest window; each next weight is multiplied by phi^-1.
+ // Rising volume confirms price movement in either direction: up+up is bullish,
+ // down+up is bearish. Falling volume does not add confirmation.
+ let score=0,weightTotal=0,confirmedPoints=0,weight=1;
+ const fibRatio=0.6180339887498948;
+ for(let i=11;i>=0;i--){
+  const p=Number(prices[i]),v=Number(volumes[i]);
+  if(prices[i]!=null&&volumes[i]!=null&&Number.isFinite(p)&&Number.isFinite(v)&&v>0&&p!==0){
+   score+=Math.sign(p)*Math.min(Math.abs(p),v)*weight;
+   weightTotal+=weight;
+   confirmedPoints++;
+  }
+  weight*=fibRatio;
  }
- const averageStrength=weightTotal?strength/weightTotal:0;
- const fibonacciFit=fibWeight?fibScore/fibWeight:0;
- return {direction,score:averageStrength*(0.5+0.5*fibonacciFit),averageStrength,fibonacciFit};
+ const averageStrength=weightTotal?Math.abs(score)/weightTotal:0;
+ return {direction:score>0?1:score<0?-1:0,score,averageStrength,confirmedPoints};
 }
 function render(rows,preserveScroll=false){
  // Фиксированный центр — граница после строки 50. Сильнейший рост — в строке 50,
  // сильнейшее падение — в строке 51. При перевесе избыток занимает свободную половину с внешнего края.
  // Метрики пересчитываются при каждом render() из живого WebSocket-цикла.
- const metrics=new Map(rows.map(row=>[row,priceFibonacciSortMetrics(row)]));
+ const metrics=new Map(rows.map(row=>[row,priceVolumeConfirmationMetrics(row)]));
  const positive=rows.filter(row=>metrics.get(row).direction>0);
  const neutral=rows.filter(row=>metrics.get(row).direction===0);
  const negative=rows.filter(row=>metrics.get(row).direction<0);
@@ -679,9 +661,9 @@ function render(rows,preserveScroll=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1)),'Корреляция','Регрессия β','Взаимная инф. %','Фибоначчи'];
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null)),...(x.priceVolumeMetrics||Array(4).fill(null))];
- const scales=Array.from({length:41},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const scales=Array.from({length:37},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
