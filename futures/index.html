@@ -643,10 +643,17 @@ function render(rows,preserveScroll=false){
    if(manualSortColumn===0){
     return String(a.ticker||'').localeCompare(String(b.ticker||''),'en',{numeric:true})*manualSortDirection;
    }
-   const av=vals(a)[manualSortColumn-1],bv=vals(b)[manualSortColumn-1];
-   const an=av==null||av===''||!Number.isFinite(Number(av)),bn=bv==null||bv===''||!Number.isFinite(Number(bv));
+   const valueFor=row=>{
+    if(manualSortColumn===1)return row.change24h;
+    const values=vals(row);
+    return values[manualSortColumn-1];
+   };
+   const av=valueFor(a),bv=valueFor(b);
+   const an=av===null||av===undefined||av===''||!Number.isFinite(Number(av));
+   const bn=bv===null||bv===undefined||bv===''||!Number.isFinite(Number(bv));
    if(an||bn)return an===bn?0:(an?1:-1);
-   return (Number(av)-Number(bv))*manualSortDirection;
+   const diff=Number(av)-Number(bv);
+   return diff===0?0:diff*manualSortDirection;
   }
   const ar=positiveRun(a.correlationHistory),br=positiveRun(b.correlationHistory);
   if(ar.length!==br.length)return br.length-ar.length;
@@ -674,8 +681,9 @@ function render(rows,preserveScroll=false){
 }
 // Ручная сортировка по нажатию на заголовок любого столбца.
 $('tbl').addEventListener('click',event=>{
- const header=event.target.closest('th[data-sort-col]');if(!header)return;
- const column=Number(header.dataset.sortCol);
+ const target=event.target instanceof Element?event.target:null;
+ const header=target?target.closest('th[data-sort-col]'):null;if(!header)return;
+ const column=Number(header.getAttribute('data-sort-col'));
  if(manualSortColumn===column){
   if(manualSortDirection===1){manualSortColumn=null;manualSortDirection=-1;}
   else manualSortDirection=1;
