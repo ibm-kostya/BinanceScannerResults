@@ -194,12 +194,12 @@ function createFuturesPriceStream(rows){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
-  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'netQuoteVolume'));
-  row.volumeChanges=volumes.slice(1).map((v,i)=>relativeSignedChange(volumes[i],v)).reverse();
-  const totalVolumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
-  const imbalances=volumes.map((net,i)=>net==null||totalVolumes[i]==null||totalVolumes[i]<=0?null:net/totalVolumes[i]*100);
-  const imbalanceChanges=imbalances.slice(1).map((v,i)=>v==null||imbalances[i]==null?null:v-imbalances[i]).reverse();
-  row.priceImpactChanges=row.priceChanges.map((price,i)=>price==null||imbalanceChanges[i]==null||Math.abs(imbalanceChanges[i])<0.000001?null:price/imbalanceChanges[i]);
+  row.volumeChanges=PRICE_WINDOWS.slice(1).map(w=>{
+   const net=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'netQuoteVolume');
+   const total=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'quoteVolume');
+   return net==null||total==null||total<=0?null:net/total*100;
+  }).reverse();
+  row.priceImpactChanges=row.priceChanges.map((price,i)=>price==null||row.volumeChanges[i]==null||Math.abs(row.volumeChanges[i])<0.000001?null:price/row.volumeChanges[i]);
   row.priceVolumeMetrics=calculatePriceVolumeMetrics(row.priceChanges,row.volumeChanges);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
@@ -470,6 +470,18 @@ function averageVolume(candles,minutes,field){
   }
   return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
  }
+function sumVolumeBetweenWindows(candles,fromMinutes,toMinutes,field){
+ const end=candles[candles.length-1].end,start=end-toMinutes*60000,finish=end-fromMinutes*60000;
+ let covered=0,total=0;
+ for(const c of candles){
+  const overlap=Math.max(0,Math.min(c.end,finish)-Math.max(c.start,start));
+  if(!overlap)continue;
+  const duration=c.end-c.start;
+  const fraction=duration>0?Math.min(1,overlap/duration):0;
+  covered+=overlap;total+=Number(c[field])*fraction;
+ }
+ return covered>=(finish-start)*.995&&covered>0?total:null;
+}
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
  // Симметричное относительное изменение знакового чистого объёма.
  // Работает при переходе через ноль и всегда находится в диапазоне [-100; +100].
@@ -533,13 +545,13 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
 }
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'netQuoteVolume'));
- const volumeChanges=volumes.slice(1).map((v,i)=>relativeSignedChange(volumes[i],v)).reverse();
- const totalVolumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
- const imbalances=volumes.map((net,i)=>net==null||totalVolumes[i]==null||totalVolumes[i]<=0?null:net/totalVolumes[i]*100);
+ const volumeChanges=PRICE_WINDOWS.slice(1).map(w=>{
+  const net=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'netQuoteVolume');
+  const total=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'quoteVolume');
+  return net==null||total==null||total<=0?null:net/total*100;
+ }).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const imbalanceChanges=imbalances.slice(1).map((v,i)=>v==null||imbalances[i]==null?null:v-imbalances[i]).reverse();
- const priceImpactChanges=priceChanges.map((price,i)=>price==null||imbalanceChanges[i]==null||Math.abs(imbalanceChanges[i])<0.000001?null:price/imbalanceChanges[i]);
+ const priceImpactChanges=priceChanges.map((price,i)=>price==null||volumeChanges[i]==null||Math.abs(volumeChanges[i])<0.000001?null:price/volumeChanges[i]);
  const priceVolumeMetrics=calculatePriceVolumeMetrics(priceChanges,volumeChanges);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
