@@ -194,8 +194,8 @@ function createFuturesPriceStream(rows){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
   row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
-  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
-  row.volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
+  const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'netQuoteVolume'));
+  row.volumeChanges=volumes.slice(1).map((v,i)=>relativeSignedChange(volumes[i],v)).reverse();
   row.priceVolumeMetrics=calculatePriceVolumeMetrics(row.priceChanges,row.volumeChanges);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
@@ -204,7 +204,10 @@ function createFuturesPriceStream(rows){
   const data=msg.data||msg,k=data&&data.k;if(!k||k.i!=='1m')return;
   const row=bySymbol.get(String(k.s||'').toUpperCase());if(!row)return;
   const start=Number(k.t),now=Date.now();
-  const candle={start,end:k.x?Number(k.T)+1:Math.min(now,Number(k.T)+1),close:Number(k.c),quoteVolume:Number(k.q),tradeCount:Number(k.n)};
+  const totalQuoteVolume=Number(k.q),takerBuyQuoteVolume=Number(k.Q);
+  const candle={start,end:k.x?Number(k.T)+1:Math.min(now,Number(k.T)+1),close:Number(k.c),quoteVolume:totalQuoteVolume,
+   netQuoteVolume:Number.isFinite(totalQuoteVolume)&&Number.isFinite(takerBuyQuoteVolume)?2*takerBuyQuoteVolume-totalQuoteVolume:null,
+   tradeCount:Number(k.n)};
   if(!Number.isFinite(start)||!Number.isFinite(candle.close)||candle.close<=0)return;
   const history=row._priceCandles,last=history[history.length-1];
   if(last&&last.start===start)history[history.length-1]=candle;
@@ -464,6 +467,13 @@ function averageVolume(candles,minutes,field){
   return covered>=minutes*60000*.995&&covered>0?total/(covered/60000):null;
  }
  function pct(base,current){return base>0&&current>0?(current-base)/base*100:null}
+ // Симметричное относительное изменение знакового чистого объёма.
+ // Работает при переходе через ноль и всегда находится в диапазоне [-100; +100].
+ function relativeSignedChange(previous,current){
+  if(previous==null||current==null||!Number.isFinite(previous)||!Number.isFinite(current))return null;
+  const denominator=Math.abs(current)+Math.abs(previous);
+  return denominator===0?0:(current-previous)/denominator*100;
+ }
 function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
  const pairs=[];
  for(let i=0;i<12;i++){
@@ -519,8 +529,8 @@ function calculatePriceVolumeMetrics(priceChanges,volumeChanges){
 }
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
- const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'quoteVolume'));
- const volumeChanges=volumes.slice(1).map((v,i)=>pct(volumes[i],v)).reverse();
+ const volumes=PRICE_WINDOWS.map(w=>averageVolume(candles,w,'netQuoteVolume'));
+ const volumeChanges=volumes.slice(1).map((v,i)=>relativeSignedChange(volumes[i],v)).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
  const priceVolumeMetrics=calculatePriceVolumeMetrics(priceChanges,volumeChanges);
  const last=candles[candles.length-1];
@@ -609,14 +619,14 @@ function priceVolumeConfirmationMetrics(row){
  const prices=row.priceChanges||[],volumes=row.volumeChanges||[];
  // Both arrays run from long windows to short windows.
  // Fibonacci weight 1 belongs to the shortest window; each next weight is multiplied by phi^-1.
- // Rising volume confirms price movement in either direction: up+up is bullish,
- // down+up is bearish. Falling volume does not add confirmation.
+ // Signed volume percentage: positive means buy pressure is strengthening,
+ // negative means sell pressure is strengthening. Price magnitude scales each point.
  let score=0,weightTotal=0,confirmedPoints=0,weight=1;
  const fibRatio=0.6180339887498948;
  for(let i=11;i>=0;i--){
   const p=Number(prices[i]),v=Number(volumes[i]);
-  if(prices[i]!=null&&volumes[i]!=null&&Number.isFinite(p)&&Number.isFinite(v)&&v>0&&p!==0){
-   score+=Math.sign(p)*Math.min(Math.abs(p),v)*weight;
+  if(prices[i]!=null&&volumes[i]!=null&&Number.isFinite(p)&&Number.isFinite(v)&&v!==0&&p!==0){
+   score+=Math.sign(v)*Math.min(Math.abs(p),Math.abs(v))*weight;
    weightTotal+=weight;
    confirmedPoints++;
   }
