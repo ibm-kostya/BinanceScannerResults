@@ -55,7 +55,7 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2245px;
+ width:2638px;
  min-width:100%;
  table-layout:fixed;
 }
@@ -103,9 +103,9 @@ th:first-child,td:first-child{
  text-align:left;
 }
 
-/* Все числовые столбцы, включая 24ч %, имеют одинаковую ширину */
-th:nth-child(n+2):nth-child(-n+38),
-td:nth-child(n+2):nth-child(-n+38){
+/* Все числовые столбцы, включая стаканы, имеют одинаковую ширину */
+th:nth-child(n+2):nth-child(-n+50),
+td:nth-child(n+2):nth-child(-n+50){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -128,13 +128,11 @@ tr:hover td{
 }
 
 
-/* Белые вертикальные разделители блоков; отдельная линия между тикером и 24ч */
+/* Белые разделители основных блоков; внутри корреляции разделителей нет */
 th:nth-child(1),td:nth-child(1),
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
-th:nth-child(26),td:nth-child(26),
-th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38){
+th:nth-child(26),td:nth-child(26){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -620,23 +618,7 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false){
- // Сортировка по продолжительности положительной корреляции во времени.
- // Сначала самая длинная непрерывная серия значений > 0.
- // При равной длине сравниваем силу значений серии по убыванию, без среднего.
- const positiveRun=history=>{
-  const values=(history||[]).map(v=>v==null||v===''?null:Number(v));
-  let best=[];
-  for(let i=0;i<values.length;){
-   if(!Number.isFinite(values[i])||values[i]<=0){i++;continue;}
-   const run=[];
-   while(i<values.length&&Number.isFinite(values[i])&&values[i]>0)run.push(values[i++]);
-   const sorted=run.slice().sort((a,b)=>b-a);
-   if(sorted.length>best.length||(sorted.length===best.length&&sorted.some((v,j)=>v>(best[j]??-Infinity)))){
-    best=sorted;
-   }
-  }
-  return best;
- };
+ // По умолчанию сохраняем исходный порядок сканера; корреляция не сортирует строки автоматически.
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.correlationHistory||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
  rows=rows.slice().sort((a,b)=>{
   if(manualSortColumn!==null){
@@ -654,11 +636,6 @@ function render(rows,preserveScroll=false){
    if(an||bn)return an===bn?0:(an?1:-1);
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
-  }
-  const ar=positiveRun(a.correlationHistory),br=positiveRun(b.correlationHistory);
-  if(ar.length!==br.length)return br.length-ar.length;
-  for(let i=0;i<ar.length;i++){
-   if(Math.abs(ar[i]-br[i])>1e-12)return br[i]-ar[i];
   }
   return 0;
  });
