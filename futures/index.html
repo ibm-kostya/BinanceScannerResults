@@ -560,7 +560,7 @@ async function scan(){
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
-  // Далее сортируем весь список только по перевесу покупок над продажами.
+  // Весь список сохраняем без фильтрации; порядок строк задаёт история корреляции.
   // Стаканы Futures и Spot рассчитываются для каждой полученной монеты.
   const bookCandidates=rows.slice();
   for(const row of rows){
@@ -579,8 +579,8 @@ async function scan(){
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
   const spotBookOk=spotBookResult.ready;
-  // Keep the 24h change as data only. Final row order is controlled exclusively
-  // by the first minute-volume percentage column inside render().
+  // Keep 24h change as data only. render() sorts by all 12 stored correlations,
+  // comparing the newest value first and then moving backward through history.
   lastRows=rows;
   render(rows);
   if(liveBookTimer)clearInterval(liveBookTimer);
@@ -634,7 +634,7 @@ function render(rows,preserveScroll=false){
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j>=24&&j<=35?3:2);
+ const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j>=26&&j<=37?3:2);
  let out='<thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
