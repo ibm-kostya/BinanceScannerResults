@@ -152,7 +152,7 @@ const MAX=1000, CONCURRENCY=6, AUTO_REFRESH_MS=0;
 const PRICE_WINDOWS=[1.018575307,1.648054846,2.666552741,4.314482335,6.980832418,11.29498685,18.27528873,29.56941716,47.84331697,77.41048685,125.2501677,202.6547714,327.905];
 const $=id=>document.getElementById(id);
 let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
-let manualSortColumn=null,manualSortDirection=-1;
+let manualSortColumn=null,manualSortDirection=-1,manualOrderSymbols=null;
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
 // Все запросы начальных данных выполняются через официальные WebSocket API Binance.
 function createWsApiClient(url,label){
@@ -545,6 +545,8 @@ function calc(symbol,candles,ticker,premium){
 }
 async function scan(){
  if(busy)return;const scanStarted=Date.now();busy=true;
+ // Новый ручной запуск начинает новый список и сбрасывает закреплённый порядок.
+ manualSortColumn=null;manualSortDirection=-1;manualOrderSymbols=null;
  if(liveBookTimer){clearInterval(liveBookTimer);liveBookTimer=null;}
  for(const manager of activeDepthManagers){try{manager.close()}catch(_){}}
  if(activePriceManager){try{activePriceManager.close()}catch(_){}activePriceManager=null;}
@@ -619,11 +621,12 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
-function render(rows,preserveScroll=false){
- // По умолчанию сохраняем исходный порядок сканера; корреляция не сортирует строки автоматически.
+function render(rows,preserveScroll=false,applyManualSort=false){
+ // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.correlationHistory||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
- rows=rows.slice().sort((a,b)=>{
-  if(manualSortColumn!==null){
+ rows=rows.slice();
+ if(applyManualSort&&manualSortColumn!==null){
+  rows.sort((a,b)=>{
    if(manualSortColumn===0){
     return String(a.ticker||'').localeCompare(String(b.ticker||''),'en',{numeric:true})*manualSortDirection;
    }
@@ -638,9 +641,12 @@ function render(rows,preserveScroll=false){
    if(an||bn)return an===bn?0:(an?1:-1);
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
-  }
-  return 0;
- });
+  });
+  manualOrderSymbols=rows.map(row=>row.symbol);
+ }else if(manualOrderSymbols){
+  const positions=new Map(manualOrderSymbols.map((symbol,index)=>[symbol,index]));
+  rows.sort((a,b)=>(positions.get(a.symbol)??Number.MAX_SAFE_INTEGER)-(positions.get(b.symbol)??Number.MAX_SAFE_INTEGER));
+ }
  const wrapBefore=$('tablewrap'),savedLeft=preserveScroll&&wrapBefore?wrapBefore.scrollLeft:0,savedTop=preserveScroll&&wrapBefore?wrapBefore.scrollTop:0;
 
  lastVisibleRows=rows;
@@ -664,10 +670,10 @@ $('tbl').addEventListener('click',event=>{
  const header=target?target.closest('th[data-sort-col]'):null;if(!header)return;
  const column=Number(header.getAttribute('data-sort-col'));
  if(manualSortColumn===column){
-  if(manualSortDirection===1){manualSortColumn=null;manualSortDirection=-1;}
+  if(manualSortDirection===1){manualSortColumn=null;manualSortDirection=-1;manualOrderSymbols=null;}
   else manualSortDirection=1;
  }else{manualSortColumn=column;manualSortDirection=column===0?1:-1;}
- if(lastRows.length)render(lastRows,true);
+ if(lastRows.length)render(lastRows,true,manualSortColumn!==null);
 });
 // Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
