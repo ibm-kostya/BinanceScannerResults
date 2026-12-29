@@ -220,19 +220,27 @@ function createFuturesPriceStream(rows){
   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(null);
   const now=Date.now();
   if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
-   // Все 12 точек независимо накапливают собственный результат
-   // каждого общего цикла; положительные и отрицательные значения складываются со знаком.
-   for(let i=0;i<12;i++){
-    const price=cyclePriceChanges[i],volume=cycleVolumeChanges[i];
-    if(price!=null&&Number.isFinite(price)){
-     if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
-     row._accumulatedPriceChanges[i]+=price;
-    }
-    if(volume!=null&&Number.isFinite(volume)){
-     if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
-     row._accumulatedVolumeChanges[i]+=volume;
+   // Сравниваем одинаковые окна в двух соседних контрольных циклах.
+   // В накопление попадает только разница, а не весь повторно рассчитанный процент окна.
+   const previousPrice=row._lastCyclePriceChanges;
+   const previousVolume=row._lastCycleVolumeChanges;
+   if(Array.isArray(previousPrice)&&Array.isArray(previousVolume)){
+    for(let i=0;i<12;i++){
+     const price=cyclePriceChanges[i],oldPrice=previousPrice[i];
+     const volume=cycleVolumeChanges[i],oldVolume=previousVolume[i];
+     if(price!=null&&oldPrice!=null&&Number.isFinite(price)&&Number.isFinite(oldPrice)){
+      if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
+      row._accumulatedPriceChanges[i]+=price-oldPrice;
+     }
+     if(volume!=null&&oldVolume!=null&&Number.isFinite(volume)&&Number.isFinite(oldVolume)){
+      if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
+      row._accumulatedVolumeChanges[i]+=volume-oldVolume;
+     }
     }
    }
+   // Первый контрольный цикл только задаёт исходную точку сравнения.
+   row._lastCyclePriceChanges=cyclePriceChanges.slice();
+   row._lastCycleVolumeChanges=cycleVolumeChanges.slice();
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
    if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
    row.regressionHistory.pop();
