@@ -55,7 +55,7 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2638px;
+ width:3250px;
  min-width:100%;
  table-layout:fixed;
 }
@@ -104,8 +104,8 @@ th:first-child,td:first-child{
 }
 
 /* Все числовые столбцы, включая стаканы, имеют одинаковую ширину */
-th:nth-child(n+2):nth-child(-n+50),
-td:nth-child(n+2):nth-child(-n+50){
+th:nth-child(n+2):nth-child(-n+62),
+td:nth-child(n+2):nth-child(-n+62){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -128,13 +128,14 @@ tr:hover td{
 }
 
 
-/* Белые разделители основных блоков; внутри корреляции разделителей нет */
+/* Белые разделители основных блоков */
 th:nth-child(1),td:nth-child(1),
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44){
+th:nth-child(50),td:nth-child(50),
+th:nth-child(56),td:nth-child(56){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -209,11 +210,14 @@ function createFuturesPriceStream(rows){
    const total=sumVolumeBetweenWindows(candles,PRICE_WINDOWS[0],w,'quoteVolume');
    return net==null||total==null||total<=0?null:net/total*100;
   }).reverse();
-  row.currentCorrelation=calculatePriceVolumeCorrelation(row.priceChanges,row.volumeChanges);
-  if(closedCandle&&row.currentCorrelation!=null&&row._lastCorrelationCandleStart!==candles[candles.length-1].start){
-   row.correlationHistory.shift();
-   row.correlationHistory.push(row.currentCorrelation);
-   row._lastCorrelationCandleStart=candles[candles.length-1].start;
+  row.currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(row.priceChanges,row.volumeChanges);
+  row.currentAveragePrice=averageAvailable(row.priceChanges);
+  if(closedCandle&&row._lastMetricCandleStart!==candles[candles.length-1].start){
+   row.averagePriceHistory.shift();
+   row.averagePriceHistory.push(row.currentAveragePrice);
+   row.regressionHistory.shift();
+   row.regressionHistory.push(row.currentRegressionSlope);
+   row._lastMetricCandleStart=candles[candles.length-1].start;
   }
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
@@ -504,9 +508,9 @@ function sumVolumeBetweenWindows(candles,fromMinutes,toMinutes,field){
   const denominator=Math.abs(current)+Math.abs(previous);
   return denominator===0?0:(current-previous)/denominator*100;
  }
-function calculatePriceVolumeCorrelation(priceChanges,volumeChanges){
- // Одна корреляция Пирсона по всем доступным согласованным парам из 12 окон.
- // Начинаем расчёт, когда доступны минимум 3 пары; затем используем все доступные пары.
+function calculatePriceFromVolumeRegressionSlope(priceChanges,volumeChanges){
+ // Линейная регрессия: X = изменение объёма, Y = изменение цены.
+ // Наклон показывает изменение цены на один процентный пункт изменения объёма.
  if(!Array.isArray(priceChanges)||!Array.isArray(volumeChanges)||priceChanges.length!==12||volumeChanges.length!==12)return null;
  const pairs=[];
  for(let i=0;i<12;i++){
@@ -516,17 +520,20 @@ function calculatePriceVolumeCorrelation(priceChanges,volumeChanges){
   if(!Number.isFinite(price)||!Number.isFinite(volume))continue;
   pairs.push({price,volume});
  }
- const count=pairs.length;
- if(count<3)return null;
- const meanP=pairs.reduce((sum,x)=>sum+x.price,0)/count;
- const meanV=pairs.reduce((sum,x)=>sum+x.volume,0)/count;
- let covariance=0,varianceP=0,varianceV=0;
+ if(pairs.length<3)return null;
+ const meanPrice=pairs.reduce((sum,x)=>sum+x.price,0)/pairs.length;
+ const meanVolume=pairs.reduce((sum,x)=>sum+x.volume,0)/pairs.length;
+ let covariance=0,varianceVolume=0;
  for(const x of pairs){
-  const dp=x.price-meanP,dv=x.volume-meanV;
-  covariance+=dp*dv;varianceP+=dp*dp;varianceV+=dv*dv;
+  const dx=x.volume-meanVolume,dy=x.price-meanPrice;
+  covariance+=dx*dy;varianceVolume+=dx*dx;
  }
- if(varianceP===0||varianceV===0)return null;
- return Math.max(-1,Math.min(1,covariance/Math.sqrt(varianceP*varianceV)));
+ return varianceVolume>0?covariance/varianceVolume:null;
+}
+function averageAvailable(values){
+ if(!Array.isArray(values))return null;
+ const available=values.map(Number).filter((v,i)=>values[i]!=null&&values[i]!==''&&Number.isFinite(v));
+ return available.length?available.reduce((sum,v)=>sum+v,0)/available.length:null;
 }
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
@@ -536,11 +543,12 @@ function calc(symbol,candles,ticker,premium){
   return net==null||total==null||total<=0?null:net/total*100;
  }).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const currentCorrelation=calculatePriceVolumeCorrelation(priceChanges,volumeChanges);
+ const currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(priceChanges,volumeChanges);
+ const currentAveragePrice=averageAvailable(priceChanges);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,currentCorrelation,correlationHistory:Array(12).fill(null),_lastCorrelationCandleStart:null,candleEnd:last.end,candleCount:candles.length,
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,currentRegressionSlope,currentAveragePrice,averagePriceHistory:Array(12).fill(null),regressionHistory:Array(12).fill(null),_lastMetricCandleStart:null,candleEnd:last.end,candleCount:candles.length,
  _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
 }
 async function scan(){
@@ -569,7 +577,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentCorrelation:null,correlationHistory:Array(12).fill(null),_lastCorrelationCandleStart:null,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,currentAveragePrice:null,averagePriceHistory:Array(12).fill(null),regressionHistory:Array(12).fill(null),_lastMetricCandleStart:null,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
@@ -594,8 +602,7 @@ async function scan(){
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
   const spotBookOk=spotBookResult.ready;
-  // Keep 24h change as data only. render() sorts by all 12 stored correlations,
-  // comparing the newest value first and then moving backward through history.
+  // Keep 24h change as data only. render() preserves manual table sorting.
   lastRows=rows;
   render(rows);
   if(liveBookTimer)clearInterval(liveBookTimer);
@@ -623,7 +630,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.correlationHistory||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.averagePriceHistory||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.regressionHistory||Array(12).fill(null)),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -652,13 +659,13 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Корреляция '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Средняя цена '+(i+1)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Регрессия '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
 
- const scales=Array.from({length:49},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),steps=[0.001,0.003,0.01,0.03,0.05,0.1,0.3,1,3],amounts=[.12,.20,.30,.40,.50,.62,.74,.86,.96];let amount=.96;for(let i=0;i<steps.length;i++){if(a<steps[i]){amount=amounts[i];break;}}const target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
- const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j>=26&&j<=37?3:2);
+ const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(j>=25&&j<=48?3:2);
  let out='<thead><tr>'+labels.map((x,i)=>'<th data-sort-col="'+i+'" role="button" aria-label="Сортировать по '+x+'" title="Нажмите для сортировки по '+x+'">'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
