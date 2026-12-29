@@ -439,7 +439,7 @@ function createLocalDepthManager(rows,market){
    socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(settled){return;}settled=true;clearTimeout(timeout);reject(new Error(label+' WebSocket connection error'));};
    socket.onmessage=onMessage;
-   socket.onclose=()=>{if(!closed){recordBookError('WebSocket',new Error('Поток стаканов закрыт; соединение потеряно'));for(const book of books.values())book.ready=false;}};
+   socket.onclose=event=>{if(!closed){const code=event&&event.code!=null?event.code:'неизвестен';const reason=event&&event.reason?event.reason:'причина сервером не указана';const clean=event&&event.wasClean?'да':'нет';recordBookError('WebSocket',new Error('Поток стаканов закрыт. Код='+code+'; причина='+reason+'; штатное закрытие='+clean));for(const book of books.values())book.ready=false;}};
   });
   let cursor=0,failed=0,done=0;
   async function snapshotWorker(){
