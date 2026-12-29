@@ -230,11 +230,11 @@ function createFuturesPriceStream(rows){
      const volume=cycleVolumeChanges[i],oldVolume=previousVolume[i];
      if(price!=null&&oldPrice!=null&&Number.isFinite(price)&&Number.isFinite(oldPrice)){
       if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
-      row._accumulatedPriceChanges[i]+=(price*oldPrice<0?price+oldPrice:price-oldPrice);
+      row._accumulatedPriceChanges[i]+=(price-oldPrice);
      }
      if(volume!=null&&oldVolume!=null&&Number.isFinite(volume)&&Number.isFinite(oldVolume)){
       if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
-      row._accumulatedVolumeChanges[i]+=(volume*oldVolume<0?volume+oldVolume:volume-oldVolume);
+      row._accumulatedVolumeChanges[i]+=(volume-oldVolume);
      }
     }
    }
