@@ -220,27 +220,21 @@ function createFuturesPriceStream(rows){
   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(null);
   const now=Date.now();
   if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
-   for(let i=0;i<12;i++){
-    const price=cyclePriceChanges[i],volume=cycleVolumeChanges[i];
-    if(price!=null&&Number.isFinite(price)){
-     if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
-     row._accumulatedPriceChanges[i]+=price;
-    }
-    if(volume!=null&&Number.isFinite(volume)){
-     if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
-     row._accumulatedVolumeChanges[i]+=volume;
-    }
-    if(i>0){
-     const previousPrice=row._accumulatedPriceChanges[i-1],previousVolume=row._accumulatedVolumeChanges[i-1];
-     if(previousPrice!=null){
-      if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
-      row._accumulatedPriceChanges[i]+=previousPrice;
-     }
-     if(previousVolume!=null){
-      if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
-      row._accumulatedVolumeChanges[i]+=previousVolume;
-     }
-    }
+   // Точка 1 суммирует фактический результат каждого завершённого цикла.
+   const firstPrice=cyclePriceChanges[0],firstVolume=cycleVolumeChanges[0];
+   if(firstPrice!=null&&Number.isFinite(firstPrice)){
+    if(row._accumulatedPriceChanges[0]==null)row._accumulatedPriceChanges[0]=0;
+    row._accumulatedPriceChanges[0]+=firstPrice;
+   }
+   if(firstVolume!=null&&Number.isFinite(firstVolume)){
+    if(row._accumulatedVolumeChanges[0]==null)row._accumulatedVolumeChanges[0]=0;
+    row._accumulatedVolumeChanges[0]+=firstVolume;
+   }
+   // Каждая следующая точка принимает фактическое значение предыдущей,
+   // не прибавляя его к собственному прошлому значению.
+   for(let i=1;i<12;i++){
+    row._accumulatedPriceChanges[i]=row._accumulatedPriceChanges[i-1];
+    row._accumulatedVolumeChanges[i]=row._accumulatedVolumeChanges[i-1];
    }
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
    if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
