@@ -216,9 +216,10 @@ function createFuturesPriceStream(rows){
   }).reverse();
   // Накопление только по завершённым циклам: каждый следующий столбец
   // получает накопленный результат предыдущего и добавляет своё изменение.
-  if(closedCandle&&row._lastMetricCandleStart!==candles[candles.length-1].start){
-   if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(0);
-   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(0);
+  if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(0);
+  if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(0);
+  const now=Date.now();
+  if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
    for(let i=0;i<12;i++){
     const price=cyclePriceChanges[i],volume=cycleVolumeChanges[i];
     if(price!=null&&Number.isFinite(price))row._accumulatedPriceChanges[i]+=price;
@@ -228,7 +229,8 @@ function createFuturesPriceStream(rows){
      row._accumulatedVolumeChanges[i]+=row._accumulatedVolumeChanges[i-1];
     }
    }
-   row._lastMetricCandleStart=candles[candles.length-1].start;
+   row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
+   if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
    row.regressionHistory.pop();
    row.regressionHistory.unshift(calculatePriceFromVolumeRegressionSlope(row._accumulatedPriceChanges,row._accumulatedVolumeChanges));
   }
@@ -695,10 +697,11 @@ async function scan(){
   for(const contract of contracts)contract.p=markManager.get(contract.symbol);
   contractsCount=contracts.length;
   $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+' · подключаю минутные потоки…';
+  const accumulationStart=Date.now();
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_lastMetricCandleStart:null,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(0),volumeChanges:Array(12).fill(0),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
