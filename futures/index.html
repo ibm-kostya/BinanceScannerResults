@@ -247,7 +247,7 @@ function createFuturesPriceStream(rows){
   });
   return compute();
  }
- function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
+ function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {start,compute,close};
 }
 // Локальные стаканы: поток Diff Depth запускается ДО снимка, события буферизуются,
@@ -500,7 +500,7 @@ function createLocalDepthManager(rows,market){
   await Promise.all(Array.from({length:12},snapshotWorker));
   return {ready:compute(),failed};
  }
- function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
+ function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {start,compute,close,books,getErrors};
 }
 
