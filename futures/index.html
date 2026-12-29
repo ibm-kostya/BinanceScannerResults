@@ -146,6 +146,7 @@ th:nth-child(50),td:nth-child(50){
 <div class="stats" id="stats"></div>
 <div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
+<div id="bookGroups" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
 <div id="bookErrors" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #b7791f;border-radius:7px;background:#302719;color:#ffe3ad;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
 <script>
 (()=> {
@@ -328,11 +329,19 @@ function renderBookErrors(){
  panel.style.display='block';
  panel.textContent='Ошибки стаканов (последние '+items.length+'):\n'+items.join('\n');
 }
-function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
+function renderBookGroups(){
+ const panel=$('bookGroups');if(!panel)return;
+ const manager=activeDepthManagers[0];
+ const groups=manager&&manager.getGroupStats?manager.getGroupStats():[];
+ if(!groups.length){panel.style.display='none';panel.textContent='';return;}
+ panel.style.display='block';
+ panel.textContent='Состояние групп стаканов Futures (каждая группа — отдельное WebSocket-соединение):\\n'+groups.map(g=>g.name+' · '+g.ready+'/'+g.total+' активны · '+(g.connected?'соединение открыто':'соединение закрыто')+(g.reconnecting?' · переподключение':'')+' · ошибок '+g.errors).join('\\n');
+}
+function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIndex=0){
  if(market==='Futures'&&!isShard){
   const groupSize=20,groups=[];
   for(let i=0;i<rows.length;i+=groupSize)groups.push(rows.slice(i,i+groupSize));
-  const managers=groups.map((group,index)=>createLocalDepthManager(group,'Futures',true,'Futures группа '+(index+1)));
+  const managers=groups.map((group,index)=>createLocalDepthManager(group,'Futures',true,'Futures группа '+(index+1),index));
   const books=new Map();for(const manager of managers)for(const [symbol,book] of manager.books)books.set(symbol,book);
   return {
    async start(){
@@ -345,6 +354,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
    compute(){return managers.reduce((sum,manager)=>sum+manager.compute(),0);},
    close(){for(const manager of managers)manager.close();},
    getErrors(){return managers.flatMap(manager=>manager.getErrors());},
+   getGroupStats(){return managers.map(manager=>manager.getStats());},
    books
   };
  }
@@ -355,7 +365,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
   row,bids:new Map(),asks:new Map(),buffer:[],lastUpdateId:0,ready:false,loading:false,
   first:false,failed:false,updates:0
  }]));
- let socket=null,closed=false,initialDone=0,reconnectTimer=null,reconnecting=false;
+ let socket=null,closed=false,initialDone=0,reconnectTimer=null,reconnecting=false,connected=false;
  const diagnosticErrors=[];
  function recordBookError(symbol,error){
   const message=error&&error.message?error.message:String(error||'Неизвестная ошибка');
@@ -458,13 +468,14 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
   return ready;
  }
  function handleSocketClose(event){
+  connected=false;
   if(closed)return;
   const code=event&&event.code!=null?event.code:'неизвестен';
   const reason=event&&event.reason?event.reason:'причина сервером не указана';
   const clean=event&&event.wasClean?'да':'нет';
   recordBookError('WebSocket',new Error('Поток стаканов закрыт. Код='+code+'; причина='+reason+'; штатное закрытие='+clean));
   for(const book of books.values()){book.ready=false;book.first=false;book.loading=false;}
-  scheduleReconnect(2000);
+  scheduleReconnect(2000+groupIndex*700);
  }
  function scheduleReconnect(delay){
   if(closed||reconnectTimer!==null)return;
@@ -484,7 +495,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
     const ws=new WebSocket(streamBase+streams);
     socket=ws;let settled=false;
     const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error(label+' WebSocket reconnect timeout'));try{ws.close()}catch(_){}}},15000);
-    ws.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+    ws.onopen=()=>{connected=true;if(settled)return;settled=true;clearTimeout(timeout);resolve();};
     ws.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error(label+' WebSocket reconnect error'));}};
     ws.onmessage=onMessage;
     ws.onclose=handleSocketClose;
@@ -517,7 +528,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
    let settled=false;
    socket=new WebSocket(streamBase+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error(label+' WebSocket connection timeout'));}},15000);
-   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+   socket.onopen=()=>{connected=true;if(settled)return;settled=true;clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(settled){return;}settled=true;clearTimeout(timeout);reject(new Error(label+' WebSocket connection error'));};
    socket.onmessage=onMessage;
    socket.onclose=handleSocketClose;
@@ -537,7 +548,8 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
   return {ready:compute(),failed};
  }
  function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
- return {start,compute,close,books,getErrors};
+ function getStats(){let ready=0;for(const book of books.values())if(book.ready)ready++;return {name:label,ready,total:books.size,connected,reconnecting,errors:diagnosticErrors.length};}
+ return {start,compute,close,books,getErrors,getStats};
 }
 
 // Семь накопительных групп стакана. Группа считается только при полном
@@ -694,6 +706,7 @@ async function scan(){
   const bookOk=futuresBookResult.ready;
   const spotBookOk=spotBookResult.ready;
   renderBookErrors();
+  renderBookGroups();
   // Keep 24h change as data only. render() preserves manual table sorting.
   lastRows=rows;
   render(rows);
@@ -703,6 +716,7 @@ async function scan(){
     const readyF=activeDepthManagers[0].compute();
     const readyS=activeDepthManagers[1].compute();
     renderBookErrors();
+    renderBookGroups();
     const livePrices=activePriceManager?activePriceManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
