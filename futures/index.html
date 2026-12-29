@@ -358,9 +358,17 @@ function createLocalDepthManager(rows,market){
   const u=Number(event.u),U=Number(event.U),last=book.lastUpdateId;
   if(u<=last)return true;
   if(!book.first){
-   if(!Number.isFinite(U)||U>last+1)return false;
-   if(isSpot&&u<last+1)return true;
-   if(!isSpot&&u<last)return true;
+   if(!Number.isFinite(U))return false;
+   if(isSpot){
+    if(U>last+1)return false;
+    if(u<last+1)return true;
+   }else{
+    // Futures: accept either the documented snapshot-overlap event,
+    // or the first event whose pu exactly continues from snapshot.lastUpdateId.
+    const overlapsSnapshot=U<=last&&u>=last;
+    const continuesSnapshot=Number(event.pu)===last&&u>last;
+    if(!overlapsSnapshot&&!continuesSnapshot)return false;
+   }
    book.first=true;
   }else if(isSpot){
    if(U>last+1)return false;
