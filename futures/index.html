@@ -335,7 +335,7 @@ function renderBookGroups(){
  const groups=manager&&manager.getGroupStats?manager.getGroupStats():[];
  if(!groups.length){panel.style.display='none';panel.textContent='';return;}
  panel.style.display='block';
- panel.textContent='Состояние групп стаканов Futures (каждая группа — отдельное WebSocket-соединение):\\n'+groups.map(g=>g.name+' · '+g.ready+'/'+g.total+' активны · '+(g.connected?'соединение открыто':'соединение закрыто')+(g.reconnecting?' · переподключение':'')+' · ошибок '+g.errors).join('\\n');
+ panel.textContent='Состояние групп стаканов Futures (каждая группа — отдельное WebSocket-соединение):\n'+groups.map(g=>g.name+' · '+g.ready+'/'+g.total+' активны · '+(g.connected?'соединение открыто':'соединение закрыто')+(g.reconnecting?' · переподключение':'')+' · ошибок '+g.errors).join('\n');
 }
 function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIndex=0){
  if(market==='Futures'&&!isShard){
