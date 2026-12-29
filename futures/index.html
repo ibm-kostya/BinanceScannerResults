@@ -216,17 +216,30 @@ function createFuturesPriceStream(rows){
   }).reverse();
   // Накопление только по завершённым циклам: каждый следующий столбец
   // получает накопленный результат предыдущего и добавляет своё изменение.
-  if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(0);
-  if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(0);
+  if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(null);
+  if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(null);
   const now=Date.now();
   if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
    for(let i=0;i<12;i++){
     const price=cyclePriceChanges[i],volume=cycleVolumeChanges[i];
-    if(price!=null&&Number.isFinite(price))row._accumulatedPriceChanges[i]+=price;
-    if(volume!=null&&Number.isFinite(volume))row._accumulatedVolumeChanges[i]+=volume;
+    if(price!=null&&Number.isFinite(price)){
+     if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
+     row._accumulatedPriceChanges[i]+=price;
+    }
+    if(volume!=null&&Number.isFinite(volume)){
+     if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
+     row._accumulatedVolumeChanges[i]+=volume;
+    }
     if(i>0){
-     row._accumulatedPriceChanges[i]+=row._accumulatedPriceChanges[i-1];
-     row._accumulatedVolumeChanges[i]+=row._accumulatedVolumeChanges[i-1];
+     const previousPrice=row._accumulatedPriceChanges[i-1],previousVolume=row._accumulatedVolumeChanges[i-1];
+     if(previousPrice!=null){
+      if(row._accumulatedPriceChanges[i]==null)row._accumulatedPriceChanges[i]=0;
+      row._accumulatedPriceChanges[i]+=previousPrice;
+     }
+     if(previousVolume!=null){
+      if(row._accumulatedVolumeChanges[i]==null)row._accumulatedVolumeChanges[i]=0;
+      row._accumulatedVolumeChanges[i]+=previousVolume;
+     }
     }
    }
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
@@ -701,7 +714,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(0),volumeChanges:Array(12).fill(0),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
