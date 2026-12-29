@@ -205,21 +205,36 @@ function createFuturesPriceStream(rows){
  function recalc(row,closedCandle=false){
   const candles=row._priceCandles;if(!candles||!candles.length)return false;
   const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
-  row.priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
+  const cyclePriceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
   // Каждая точка объёма рассчитывается на отдельном равном интервале
   // между соседними границами PRICE_WINDOWS; порядок совпадает с ценовыми точками.
-  row.volumeChanges=PRICE_WINDOWS.slice(1).map((w,i)=>{
+  const cycleVolumeChanges=PRICE_WINDOWS.slice(1).map((w,i)=>{
    const from=PRICE_WINDOWS[i];
    const net=sumVolumeBetweenWindows(candles,from,w,'netQuoteVolume');
    const total=sumVolumeBetweenWindows(candles,from,w,'quoteVolume');
    return net==null||total==null||total<=0?null:net/total*100;
   }).reverse();
-  row.currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(row.priceChanges,row.volumeChanges);
+  // Накопление только по завершённым циклам: каждый следующий столбец
+  // получает накопленный результат предыдущего и добавляет своё изменение.
   if(closedCandle&&row._lastMetricCandleStart!==candles[candles.length-1].start){
-   row.regressionHistory.pop();
-   row.regressionHistory.unshift(row.currentRegressionSlope);
+   if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(0);
+   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(0);
+   for(let i=0;i<12;i++){
+    const price=cyclePriceChanges[i],volume=cycleVolumeChanges[i];
+    if(price!=null&&Number.isFinite(price))row._accumulatedPriceChanges[i]+=price;
+    if(volume!=null&&Number.isFinite(volume))row._accumulatedVolumeChanges[i]+=volume;
+    if(i>0){
+     row._accumulatedPriceChanges[i]+=row._accumulatedPriceChanges[i-1];
+     row._accumulatedVolumeChanges[i]+=row._accumulatedVolumeChanges[i-1];
+    }
+   }
    row._lastMetricCandleStart=candles[candles.length-1].start;
+   row.regressionHistory.pop();
+   row.regressionHistory.unshift(calculatePriceFromVolumeRegressionSlope(row._accumulatedPriceChanges,row._accumulatedVolumeChanges));
   }
+  row.priceChanges=row._accumulatedPriceChanges?row._accumulatedPriceChanges.slice():cyclePriceChanges;
+  row.volumeChanges=row._accumulatedVolumeChanges?row._accumulatedVolumeChanges.slice():cycleVolumeChanges;
+  row.currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(row.priceChanges,row.volumeChanges);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
