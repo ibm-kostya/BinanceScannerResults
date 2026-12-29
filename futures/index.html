@@ -445,7 +445,16 @@ function createLocalDepthManager(rows,market){
   const clean=event&&event.wasClean?'да':'нет';
   recordBookError('WebSocket',new Error('Поток стаканов закрыт. Код='+code+'; причина='+reason+'; штатное закрытие='+clean));
   for(const book of books.values()){book.ready=false;book.first=false;book.loading=false;}
-  if(reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;reconnect();},2000);
+  scheduleReconnect(2000);
+ }
+ function scheduleReconnect(delay){
+  if(closed||reconnectTimer!==null)return;
+  reconnectTimer=setTimeout(()=>{
+   reconnectTimer=null;
+   if(closed)return;
+   if(reconnecting){scheduleReconnect(2000);return;}
+   reconnect();
+  },delay);
  }
  async function reconnect(){
   if(closed||reconnecting)return;
@@ -466,14 +475,22 @@ function createLocalDepthManager(rows,market){
     while(!closed){
      const index=cursor++;if(index>=rows.length)return;
      const row=rows[index],book=books.get(row.symbol);
-     try{await syncBook(row.symbol,book);}catch(error){recordBookError(row.symbol,error);}
+     for(let attempt=0;attempt<6&&!closed&&!book.ready;attempt++){
+      try{await syncBook(row.symbol,book);}catch(error){recordBookError(row.symbol,error);}
+      if(book.ready)break;
+      if(attempt<5)await new Promise(resolve=>setTimeout(resolve,Math.min(800*Math.pow(2,attempt),10000)));
+     }
+     if(!book.ready)recordBookError(row.symbol,new Error('Стакан не восстановился после 6 попыток снимка; будет повторная попытка при следующем переподключении.'));
     }
    }
    await Promise.all(Array.from({length:12},worker));
   }catch(error){
    recordBookError('WebSocket reconnect',error);
-   if(!closed&&reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;reconnect();},5000);
-  }finally{reconnecting=false;}
+   scheduleReconnect(5000);
+  }finally{
+   reconnecting=false;
+   if(!closed&&(!socket||socket.readyState!==WebSocket.OPEN))scheduleReconnect(2000);
+  }
  }
  async function start(){
   if(!rows.length)return {ready:0,failed:0};
