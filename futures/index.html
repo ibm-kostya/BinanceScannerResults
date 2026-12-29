@@ -389,10 +389,12 @@ function createLocalDepthManager(rows,market){
    setLevels(book.bids,snap.bids);setLevels(book.asks,snap.asks);
    book.lastUpdateId=Number(snap.lastUpdateId);book.first=false;
    const pending=book.buffer.splice(0);
-   let valid=true;
-   for(const event of pending){if(!applyEvent(book,event)){valid=false;break;}}
+   let valid=true,failedEvent=null;
+   for(const event of pending){if(!applyEvent(book,event)){valid=false;failedEvent=event;break;}}
    if(valid){book.ready=true;book.failed=false;}
    else{
+    const detail=failedEvent?'U='+failedEvent.U+', u='+failedEvent.u+', pu='+(failedEvent.pu??'нет')+', lastUpdateId='+book.lastUpdateId:'неизвестное событие';
+    recordBookError(symbol,new Error('Не удалось синхронизировать обновления стакана: разрыв последовательности ('+detail+'). Повторная синхронизация запущена.'));
     book.buffer=pending.slice(-2000);
     book.first=false;
     setTimeout(()=>syncBook(symbol,book),150);
