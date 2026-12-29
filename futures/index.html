@@ -328,9 +328,28 @@ function renderBookErrors(){
  panel.style.display='block';
  panel.textContent='Ошибки стаканов (последние '+items.length+'):\n'+items.join('\n');
 }
-function createLocalDepthManager(rows,market){
+function createLocalDepthManager(rows,market,isShard=false,groupLabel=''){
+ if(market==='Futures'&&!isShard){
+  const groupSize=20,groups=[];
+  for(let i=0;i<rows.length;i+=groupSize)groups.push(rows.slice(i,i+groupSize));
+  const managers=groups.map((group,index)=>createLocalDepthManager(group,'Futures',true,'Futures группа '+(index+1)));
+  const books=new Map();for(const manager of managers)for(const [symbol,book] of manager.books)books.set(symbol,book);
+  return {
+   async start(){
+    const results=await Promise.all(managers.map(async manager=>{
+     try{return await manager.start();}
+     catch(error){return {ready:manager.compute(),failed:20,error:String(error&&error.message||error)};}
+    }));
+    return {ready:results.reduce((sum,result)=>sum+result.ready,0),failed:results.reduce((sum,result)=>sum+(result.failed||0),0)};
+   },
+   compute(){return managers.reduce((sum,manager)=>sum+manager.compute(),0);},
+   close(){for(const manager of managers)manager.close();},
+   getErrors(){return managers.flatMap(manager=>manager.getErrors());},
+   books
+  };
+ }
  const isSpot=market==='Spot';
- const label=market;
+ const label=groupLabel||market;
  const streamBase=isSpot?'wss://stream.binance.com:9443/stream?streams=':'wss://fstream.binance.com/public/stream?streams=';
  const books=new Map(rows.map(row=>[row.symbol,{
   row,bids:new Map(),asks:new Map(),buffer:[],lastUpdateId:0,ready:false,loading:false,
@@ -483,7 +502,7 @@ function createLocalDepthManager(rows,market){
      if(!book.ready)recordBookError(row.symbol,new Error('Стакан не восстановился после 6 попыток снимка; будет повторная попытка при следующем переподключении.'));
     }
    }
-   await Promise.all(Array.from({length:12},worker));
+   await Promise.all(Array.from({length:isSpot?12:3},worker));
   }catch(error){
    recordBookError('WebSocket reconnect',error);
    scheduleReconnect(5000);
@@ -514,7 +533,7 @@ function createLocalDepthManager(rows,market){
     $('status').textContent=label+': начальная синхронизация стаканов '+done+'/'+rows.length+' · ошибок '+failed;
    }
   }
-  await Promise.all(Array.from({length:12},snapshotWorker));
+  await Promise.all(Array.from({length:isSpot?12:3},snapshotWorker));
   return {ready:compute(),failed};
  }
  function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
