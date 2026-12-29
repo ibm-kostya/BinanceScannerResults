@@ -247,7 +247,7 @@ function createFuturesPriceStream(rows){
   });
   return compute();
  }
- function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
+ function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {start,compute,close};
 }
 // Локальные стаканы: поток Diff Depth запускается ДО снимка, события буферизуются,
@@ -336,7 +336,7 @@ function createLocalDepthManager(rows,market){
   row,bids:new Map(),asks:new Map(),buffer:[],lastUpdateId:0,ready:false,loading:false,
   first:false,failed:false,updates:0
  }]));
- let socket=null,closed=false,initialDone=0;
+ let socket=null,closed=false,initialDone=0,reconnectTimer=null,reconnecting=false;
  const diagnosticErrors=[];
  function recordBookError(symbol,error){
   const message=error&&error.message?error.message:String(error||'Неизвестная ошибка');
@@ -438,6 +438,43 @@ function createLocalDepthManager(rows,market){
   }
   return ready;
  }
+ function handleSocketClose(event){
+  if(closed)return;
+  const code=event&&event.code!=null?event.code:'неизвестен';
+  const reason=event&&event.reason?event.reason:'причина сервером не указана';
+  const clean=event&&event.wasClean?'да':'нет';
+  recordBookError('WebSocket',new Error('Поток стаканов закрыт. Код='+code+'; причина='+reason+'; штатное закрытие='+clean));
+  for(const book of books.values()){book.ready=false;book.first=false;book.loading=false;}
+  if(reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;reconnect();},2000);
+ }
+ async function reconnect(){
+  if(closed||reconnecting)return;
+  reconnecting=true;
+  try{
+   for(const book of books.values()){book.ready=false;book.first=false;book.loading=false;book.buffer=[];}
+   await new Promise((resolve,reject)=>{
+    const ws=new WebSocket(streamBase+streams);
+    socket=ws;let settled=false;
+    const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error(label+' WebSocket reconnect timeout'));try{ws.close()}catch(_){}}},15000);
+    ws.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+    ws.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error(label+' WebSocket reconnect error'));}};
+    ws.onmessage=onMessage;
+    ws.onclose=handleSocketClose;
+   });
+   let cursor=0;
+   async function worker(){
+    while(!closed){
+     const index=cursor++;if(index>=rows.length)return;
+     const row=rows[index],book=books.get(row.symbol);
+     try{await syncBook(row.symbol,book);}catch(error){recordBookError(row.symbol,error);}
+    }
+   }
+   await Promise.all(Array.from({length:12},worker));
+  }catch(error){
+   recordBookError('WebSocket reconnect',error);
+   if(!closed&&reconnectTimer===null)reconnectTimer=setTimeout(()=>{reconnectTimer=null;reconnect();},5000);
+  }finally{reconnecting=false;}
+ }
  async function start(){
   if(!rows.length)return {ready:0,failed:0};
   await new Promise((resolve,reject)=>{
@@ -447,7 +484,7 @@ function createLocalDepthManager(rows,market){
    socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
    socket.onerror=()=>{if(settled){return;}settled=true;clearTimeout(timeout);reject(new Error(label+' WebSocket connection error'));};
    socket.onmessage=onMessage;
-   socket.onclose=event=>{if(!closed){const code=event&&event.code!=null?event.code:'неизвестен';const reason=event&&event.reason?event.reason:'причина сервером не указана';const clean=event&&event.wasClean?'да':'нет';recordBookError('WebSocket',new Error('Поток стаканов закрыт. Код='+code+'; причина='+reason+'; штатное закрытие='+clean));for(const book of books.values())book.ready=false;}};
+   socket.onclose=handleSocketClose;
   });
   let cursor=0,failed=0,done=0;
   async function snapshotWorker(){
