@@ -131,19 +131,6 @@ th[data-sort-col]:hover{background:#34495d}
  background-color:#293746!important;
 }
 
-/* Белые разделители основных блоков */
-th:nth-child(2),td:nth-child(2),
-th:nth-child(14),td:nth-child(14),
-th:nth-child(26),td:nth-child(26),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(50),td:nth-child(50),
-th:nth-child(56),td:nth-child(56){
- box-shadow:none!important;
- border-right:5px solid #fff!important;
-}
-
-
-
 /* Все числовые столбцы сохраняют прежнюю ширину 52px */
 
 th:nth-child(n+2),
@@ -165,26 +152,36 @@ tr:hover td{
 }
 
 @media (max-width:700px){
- body{padding:4px;width:100%;min-height:100vh;overflow-x:auto}
+ body{padding:4px;overflow-x:hidden;width:100%;min-height:100vh}
  h1{font-size:16px;margin-bottom:6px}
  .meta{font-size:10px;margin-bottom:8px}
  .stats{gap:4px;margin:6px 0 8px}
  .stat{padding:5px 6px;font-size:10px}
  #refresh{padding:7px 9px!important;font-size:11px!important}
  #refreshhint{font-size:9px!important}
- .tablewrap{width:100%;max-width:100%;margin:0;overflow-x:auto!important;overflow-y:visible!important;position:relative;isolation:isolate;-webkit-overflow-scrolling:touch}
- #tbl{width:1390px!important;min-width:1390px!important;max-width:1390px!important;table-layout:fixed}
- #tbl th,#tbl td{padding:7px 1px!important;font-size:13px!important;line-height:1.15;letter-spacing:-.15px!important;overflow:hidden;text-overflow:clip}
- #tbl th:first-child,#tbl td:first-child{width:90px!important;min-width:90px!important;max-width:90px!important;left:0!important;z-index:60!important}
- #tbl th:nth-child(2),#tbl td:nth-child(2){width:52px!important;min-width:52px!important;max-width:52px!important;left:90px!important;z-index:59!important}
- #tbl th:nth-child(n+3),#tbl td:nth-child(n+3){width:52px!important;min-width:52px!important;max-width:52px!important}
+ .tablewrap{width:100%;max-width:100%;margin:0;overflow:hidden!important;position:relative;isolation:isolate}
+ #tbl{width:100%!important;min-width:100%!important;max-width:100%!important;table-layout:fixed}
+ #tbl th,#tbl td{padding:2px 0!important;font-size:6px!important;line-height:1.15;letter-spacing:-.45px!important;overflow:hidden;text-overflow:clip}
+ #tbl th:first-child,#tbl td:first-child{width:12%!important;min-width:12%!important;max-width:12%!important;left:0!important;z-index:60!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){width:8%!important;min-width:8%!important;max-width:8%!important;left:12%!important;z-index:59!important}
+ #tbl th:nth-child(n+3),#tbl td:nth-child(n+3){width:3.333333%!important;min-width:0!important;max-width:3.333333%!important}
  #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important}
- #tbl td{text-shadow:0 1px 1px rgba(0,0,0,.65)!important}
-}
-@media (max-width:700px){
+ #tbl td{text-shadow:none!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){border-right:2px solid #fff!important}
 }
 
 
+
+/* Белые разделители основных блоков */
+th:nth-child(2),td:nth-child(2),
+th:nth-child(14),td:nth-child(14),
+th:nth-child(26),td:nth-child(26),
+th:nth-child(38),td:nth-child(38),
+th:nth-child(50),td:nth-child(50),
+th:nth-child(56),td:nth-child(56){
+ box-shadow:none!important;
+ border-right:5px solid #fff!important;
+}
 
 </style></head><body>
 <h1>Система Ниппель</h1>
@@ -970,8 +967,8 @@ function fitWholeTableOnPhone(){
  if(!wrap||!table)return;
  if(window.innerWidth<=700){
   wrap.style.width='100%';wrap.style.maxWidth='100%';
-  wrap.style.overflowX='auto';wrap.style.overflowY='visible';
-  table.style.width='1390px';table.style.minWidth='1390px';table.style.maxWidth='1390px';
+  wrap.style.overflowX='hidden';wrap.style.overflowY='visible';
+  table.style.width='100%';table.style.minWidth='100%';table.style.maxWidth='100%';
  }else{
   wrap.style.width='';wrap.style.maxWidth='';
   wrap.style.overflowX='auto';wrap.style.overflowY='visible';
