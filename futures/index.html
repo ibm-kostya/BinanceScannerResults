@@ -115,7 +115,21 @@ th:nth-child(2),td:nth-child(2){
  left:90px;
  z-index:6;
 }
-thead th:first-child,thead th:nth-child(2){z-index:9;}
+thead th:first-child,thead th:nth-child(2){z-index:12;}
+
+/* Непрозрачные закреплённые ячейки, чтобы прокручиваемые столбцы не просвечивали */
+th:first-child,td:first-child{
+ left:0!important;
+ background:#202832!important;
+ background-clip:padding-box;
+ z-index:10;
+}
+th:nth-child(2),td:nth-child(2){
+ left:90px!important;
+ background-clip:padding-box;
+ z-index:9;
+}
+thead th:first-child,thead th:nth-child(2){z-index:15;}
 
 /* Все числовые столбцы сохраняют прежнюю ширину 52px */
 
