@@ -353,23 +353,32 @@ function createFuturesMarkPriceStream(){
 // начиная с 1.018575307 минуты назад. m=false — агрессивная покупка, m=true — продажа.
 function createFuturesTradeStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
- const STEP=(1.648054846-1.018575307)*60000,START=1.018575307*60000;
+ const WINDOWS=[
+  [1.018575307,1.648054847],
+  [1.648054847,2.666552742],
+  [2.666552742,4.314482337],
+  [4.314482337,6.980832421],
+  [6.980832421,11.29498686],
+  [11.29498686,18.27528873]
+ ];
  const trades=new Map(rows.map(row=>[row.symbol,[]]));let socket=null,closed=false,startedAt=0;
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}const t=msg.data||msg;
   if(!t||!trades.has(t.s))return;const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
   if(!(price>0)||!(qty>0)||!Number.isFinite(time))return;
   const list=trades.get(t.s);list.push({time,price,qty,notional:price*qty,buy:t.m===false});
-  const cutoff=Date.now()-START-6*STEP-5000;while(list.length&&list[0].time<cutoff)list.shift();
+  const cutoff=Date.now()-18.27528873*60000-5000;while(list.length&&list[0].time<cutoff)list.shift();
  }
  function compute(){
   const now=Date.now();let ready=0;
   for(const row of rows){const list=trades.get(row.symbol)||[],buyUSDT=[],sellUSDT=[],avgPrice=[],frequency=[];
-   for(let i=0;i<6;i++){const end=now-(START+i*STEP),start=end-STEP;let buy=0,sell=0,count=0;
+   for(let i=0;i<WINDOWS.length;i++){
+    const [olderMinutes,newerMinutes]=WINDOWS[i];
+    const start=now-olderMinutes*60000,end=now-newerMinutes*60000,durationSeconds=(olderMinutes-newerMinutes)*60;
+    let buy=0,sell=0,count=0,qtySum=0,quoteSum=0;
     if(!startedAt||start<startedAt){buyUSDT.push(null);sellUSDT.push(null);avgPrice.push(null);frequency.push(null);continue;}
-    let qtySum=0,quoteSum=0;
     for(const t of list){if(t.time<start||t.time>=end)continue;count++;qtySum+=t.qty;quoteSum+=t.notional;if(t.buy)buy+=t.notional;else sell+=t.notional;}
-    buyUSDT.push(buy);sellUSDT.push(sell);avgPrice.push(qtySum>0?quoteSum/qtySum:null);frequency.push(count/(STEP/1000));
+    buyUSDT.push(buy);sellUSDT.push(sell);avgPrice.push(qtySum>0?quoteSum/qtySum:null);frequency.push(count/durationSeconds);
    }row.tradeBuyUSDT=buyUSDT;row.tradeSellUSDT=sellUSDT;row.avgTradePrice=avgPrice;row.tradeFrequency=frequency;if(list.length)ready++;
   }return ready;
  }
