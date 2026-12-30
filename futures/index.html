@@ -952,17 +952,19 @@ function render(rows,preserveScroll=false,applyManualSort=false){
   });
   // Цена и чистая частота знаковые: плюсы идут к центру сверху,
    // минусы — к центру снизу; сортировка использует знак самого показателя.
-   const isFrequencyColumn=false;
-  if(isFrequencyColumn){
-   const valueFor=row=>vals(row)[manualSortColumn-1];
-   rows.sort((a,b)=>{
-    const av=valueFor(a),bv=valueFor(b);
-    const an=av===null||av===undefined||av===''||!Number.isFinite(Number(av));
-    const bn=bv===null||bv===undefined||bv===''||!Number.isFinite(Number(bv));
-    if(an||bn)return an===bn?0:(an?1:-1);
-    return (Number(av)-Number(bv))*manualSortDirection;
-   });
-  }else{
+   // При ручной сортировке по частоте объединяем плюсовые и минусовые
+   // значения по абсолютной величине, как раньше сортировался объём.
+   const isFrequencyColumn=manualSortColumn>=14&&manualSortColumn<=25;
+   if(isFrequencyColumn){
+    const valueFor=row=>vals(row)[manualSortColumn-1];
+    rows.sort((a,b)=>{
+     const av=valueFor(a),bv=valueFor(b);
+     const an=av===null||av===undefined||av===''||!Number.isFinite(Number(av));
+     const bn=bv===null||bv===undefined||bv===''||!Number.isFinite(Number(bv));
+     if(an||bn)return an===bn?0:(an?1:-1);
+     return (Math.abs(Number(av))-Math.abs(Number(bv)))*manualSortDirection;
+    });
+   }else{
    const valueFor=row=>manualSortColumn===1?row.change24h:vals(row)[manualSortColumn-1];
    const positive=[],negative=[],neutral=[];
    for(const row of rows){
