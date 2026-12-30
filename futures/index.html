@@ -135,7 +135,8 @@ th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
 th:nth-child(38),td:nth-child(38),
-th:nth-child(44),td:nth-child(44){
+th:nth-child(44),td:nth-child(44),
+ th:nth-child(50),td:nth-child(50){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -325,11 +326,11 @@ function createFuturesTradeStream(rows){
   const row=bySymbol.get(String(trade.s).toUpperCase());if(!row)return;
   const time=Number(trade.T),price=Number(trade.p),quantity=Number(trade.q);
   if(!Number.isFinite(time)||!Number.isFinite(price)||price<=0||!Number.isFinite(quantity)||quantity<=0)return;
-  row._tradeEvents.push({time,quote:price*quantity,buy:trade.m===false});
+  row._tradeEvents.push({time,price,quantity,quote:price*quantity,buy:trade.m===false});
  }
  async function start(){
   startedAt=Date.now();
-  for(const row of rows){row._tradeEvents=[];row.tradeNetChanges=Array(6).fill(null);row.tradeFrequency=Array(6).fill(null);}
+  for(const row of rows){row._tradeEvents=[];row.tradeNetChanges=Array(6).fill(null);row.tradeFrequency=Array(6).fill(null);row.tradePriceChanges=Array(6).fill(null);}
   await new Promise((resolve,reject)=>{
    let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));try{socket.close()}catch(_){}}},15000);
@@ -363,8 +364,20 @@ function createFuturesTradeStream(rows){
     const next=cumulativeFrequencies[i+1];
     return Number.isFinite(value)&&value>0&&Number.isFinite(next)?(next-value)/value*100:null;
    });
-   row.tradeNetChanges=net;row.tradeFrequency=frequencyChanges;
-   if(net.some(v=>v!==null)||frequencyChanges.some(v=>v!==null))ready++;
+   // Средняя цена исполненных сделок — VWAP: сумма(price × quantity) / сумма(quantity).
+   // Семь накопительных VWAP дают шесть относительных изменений, как в стакане.
+   const cumulativeTradePrices=frequencyWindows.map(duration=>{
+    if(now-duration<startedAt)return null;
+    const start=now-duration;let quoteTotal=0,quantityTotal=0;
+    for(const trade of events)if(trade.time>=start&&trade.time<=now){quoteTotal+=trade.quote;quantityTotal+=trade.quantity;}
+    return quantityTotal>0?quoteTotal/quantityTotal:null;
+   });
+   const tradePriceChanges=cumulativeTradePrices.slice(0,6).map((value,i)=>{
+    const next=cumulativeTradePrices[i+1];
+    return Number.isFinite(value)&&value>0&&Number.isFinite(next)?(next-value)/value*100:null;
+   });
+   row.tradeNetChanges=net;row.tradeFrequency=frequencyChanges;row.tradePriceChanges=tradePriceChanges;
+   if(net.some(v=>v!==null)||frequencyChanges.some(v=>v!==null)||tradePriceChanges.some(v=>v!==null))ready++;
   }
   return ready;
  }
@@ -772,7 +785,7 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null],tradeNetChanges:Array(6).fill(null),tradeFrequency:Array(6).fill(null),_tradeEvents:[]
+   orderBookChanges:[null,null,null,null,null,null],tradeNetChanges:Array(6).fill(null),tradeFrequency:Array(6).fill(null),tradePriceChanges:Array(6).fill(null),_tradeEvents:[]
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
@@ -822,7 +835,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.tradeNetChanges||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.tradeNetChanges||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null)),...(x.tradePriceChanges||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -900,7 +913,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистый объём сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок/с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистый объём сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Средняя цена сделок % '+(i+1))];
 
  const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
