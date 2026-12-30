@@ -537,7 +537,7 @@ function createFuturesTradeStream(rows){
 }
 let liveBookTimer=null;
 function updateAccumulatedBookImbalance(rows,manager,now){
- if(!manager||typeof manager.getIntervalImbalance!=='function')return;
+ if(!manager||typeof manager.getCurrentImbalance!=='function')return;
  const stepMs=33000;
  for(const row of rows){
   if(!Array.isArray(row.bookImbalance))row.bookImbalance=Array(12).fill(null);
