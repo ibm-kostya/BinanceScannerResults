@@ -47,9 +47,12 @@ h1{
 
 .tablewrap{
  width:100%;
- overflow:visible;
+ max-width:100%;
+ overflow-x:auto;
+ overflow-y:visible;
  max-height:none;
  border:1px solid #303a45;
+ -webkit-overflow-scrolling:touch;
 }
 
 table{
@@ -148,7 +151,7 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{overflow:visible;max-height:none}
+ .tablewrap{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;max-height:none}
 }
 
 
