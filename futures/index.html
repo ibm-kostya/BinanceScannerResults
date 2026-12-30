@@ -357,7 +357,7 @@ function createFuturesTradeStream(rows){
  const perSymbol=new Map(rows.map(row=>[row.symbol,0]));
  const groupStats=groups.map((items,index)=>({index:index+1,symbols:items.length,state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:'',reconnects:0}));
  const diag={state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,windowEvents:Array(6).fill(0)};
- const sockets=[],reconnectTimers=[],retryAttempts=Array(groups.length).fill(0);
+ const sockets=[],reconnectTimers=[],watchdogs=[],retryAttempts=Array(groups.length).fill(0);
  let closed=false,startedAt=0;
  const rowGroup=new Map();
  groups.forEach((items,index)=>items.forEach(row=>rowGroup.set(row.symbol,index)));
@@ -412,6 +412,16 @@ function createFuturesTradeStream(rows){
    if(sockets[index]!==socket)return;
    clearTimeout(timeout);d.state='открыт';d.error='';retryAttempts[index]=0;
    if(!initial)d.reconnects++;
+   const openedAt=Date.now();
+   if(watchdogs[index]!==undefined)clearInterval(watchdogs[index]);
+   watchdogs[index]=setInterval(()=>{
+    if(closed||sockets[index]!==socket||socket.readyState!==WebSocket.OPEN)return;
+    const lastActivity=Math.max(openedAt,d.lastMessageAt||0);
+    if(Date.now()-lastActivity>25000){
+     d.state='нет сообщений 25 с';d.error='поток открыт, но сообщения не поступают 25 секунд';
+     try{socket.close();}catch(_){scheduleReconnect(index);}
+    }
+   },5000);
    finishInitial(true);
   };
   socket.onmessage=event=>{if(sockets[index]===socket)onMessage(index,event);};
@@ -423,6 +433,7 @@ function createFuturesTradeStream(rows){
   };
   socket.onclose=e=>{
    clearTimeout(timeout);
+   if(watchdogs[index]!==undefined){clearInterval(watchdogs[index]);watchdogs[index]=undefined;}
    if(sockets[index]!==socket)return;
    sockets[index]=null;
    d.closeCode=e.code;d.closeReason=e.reason||'причина не передана';
@@ -488,6 +499,7 @@ function createFuturesTradeStream(rows){
  function close(){
   closed=true;
   for(let i=0;i<reconnectTimers.length;i++)if(reconnectTimers[i]!==undefined){clearTimeout(reconnectTimers[i]);reconnectTimers[i]=undefined;}
+  for(let i=0;i<watchdogs.length;i++)if(watchdogs[i]!==undefined){clearInterval(watchdogs[i]);watchdogs[i]=undefined;}
   for(const socket of sockets)if(socket){try{socket.close();}catch(_){}}
   diag.state='остановлено';
  }
