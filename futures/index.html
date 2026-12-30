@@ -101,33 +101,12 @@ th[data-sort-col]:active{background:#38516a}
 th[data-sort-col]:hover{background:#34495d}
 
 
-/* Два первых столбца закреплены относительно окна браузера.
-   Горизонтальная прокрутка выполняется всей страницей, без внутреннего контейнера. */
+/* Первые два столбца обычные, не закрепляются при прокрутке. */
 #tbl th:first-child,#tbl td:first-child{
- position:-webkit-sticky!important;
- position:sticky!important;
- left:0!important;
- width:90px!important;
- min-width:90px!important;
- max-width:90px!important;
- background-color:#202832!important;
- z-index:30!important;
- box-shadow:5px 0 7px -5px rgba(0,0,0,.95);
-}
-#tbl th:nth-child(2),#tbl td:nth-child(2){
- position:-webkit-sticky!important;
- position:sticky!important;
- left:90px!important;
- width:52px!important;
- min-width:52px!important;
- max-width:52px!important;
- z-index:29!important;
- background-clip:padding-box!important;
- box-shadow:5px 0 7px -5px rgba(0,0,0,.95);
-}
-#tbl thead th:first-child,#tbl thead th:nth-child(2){
- z-index:40!important;
- background-color:#293746!important;
+ width:90px;
+ min-width:90px;
+ max-width:90px;
+ text-align:left;
 }
 
 /* Все числовые столбцы сохраняют прежнюю ширину 52px */
