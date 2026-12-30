@@ -350,53 +350,61 @@ function createFuturesMarkPriceStream(){
 // m=false — агрессивная покупка, m=true — агрессивная продажа; выводится покупка минус продажа.
 function createFuturesTradeStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
- // Шесть независимых скользящих окон разной длительности.
- // Каждое начинает показываться только после набора полной длительности;
- // затем постоянно передаёт собственный результат за свой интервал.
+ // История хранится по минутным корзинам. Каждое из шести окон
+ // независимо выбирает сделки из своей части общей истории; данные не сдвигаются между колонками.
  const WINDOWS=[1.018575307,1.648054847,2.666552742,4.314482337,6.980832421,11.29498686];
- const trades=new Map(rows.map(row=>[row.symbol,[]]));
+ const history=new Map(rows.map(row=>[row.symbol,new Map()]));
  const perSymbol=new Map(rows.map(row=>[row.symbol,0]));
- const diag={state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:'',windowEvents:Array(6).fill(0)};
+ const diag={state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:'',windowEvents:Array(6).fill(0),minuteBuckets:0};
  let socket=null,closed=false,startedAt=0;
  function onMessage(event){
   diag.frames++;diag.lastMessageAt=Date.now();
   let msg;try{msg=JSON.parse(event.data)}catch(e){diag.invalid++;diag.error='Не удалось разобрать JSON: '+String(e&&e.message||e);return;}
   const t=msg.data||msg;
-  if(!t||!t.s||!trades.has(t.s)){diag.unknown++;return;}
+  if(!t||!t.s||!history.has(t.s)){diag.unknown++;return;}
   const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
   if(!(price>0)||!(qty>0)||!Number.isFinite(time)||typeof t.m!=='boolean'){diag.invalid++;diag.error='Получено сообщение с неожиданными полями сделки';return;}
-  const list=trades.get(t.s);list.push({time,price,qty,notional:price*qty,buy:t.m===false});
+  const minute=Math.floor(time/60000)*60000;
+  const buckets=history.get(t.s);
+  let bucket=buckets.get(minute);
+  if(!bucket){bucket=[];buckets.set(minute,bucket);}
+  bucket.push({time,price,qty,notional:price*qty,buy:t.m===false});
   perSymbol.set(t.s,(perSymbol.get(t.s)||0)+1);diag.valid++;diag.lastTradeAt=Date.now();diag.error='';
-  const cutoff=Date.now()-WINDOWS[5]*60000-5000;while(list.length&&list[0].time<cutoff)list.shift();
+  const cutoff=Date.now()-WINDOWS[5]*60000-120000;
+  for(const key of buckets.keys())if(key<cutoff)buckets.delete(key);
  }
  function compute(){
-  const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);
+  const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);diag.minuteBuckets=0;
   for(const row of rows){
-   const list=trades.get(row.symbol)||[],netUSDT=[],avgPrice=[],frequency=[];
+   const buckets=history.get(row.symbol)||new Map();
+   const list=[];
+   for(const bucket of buckets.values())list.push(...bucket);
+   list.sort((a,b)=>a.time-b.time);
+   diag.minuteBuckets+=buckets.size;
+   const netUSDT=[],avgPrice=[],frequency=[];
    const lastTrade=list.length?list[list.length-1].price:null;
    for(let i=0;i<WINDOWS.length;i++){
     const durationMs=WINDOWS[i]*60000;
-    // До полного формирования конкретного окна все три его показателя пустые.
+    // Окно открывается только после накопления полной длительности истории с запуска потока.
     if(!startedAt||now-startedAt<durationMs){
      netUSDT.push(null);avgPrice.push(null);frequency.push(null);continue;
     }
-    const start=now-durationMs,end=now;
+    const from=now-durationMs;
     let buy=0,sell=0,qtySum=0,quoteSum=0,count=0;
     for(const t of list){
-     if(t.time<start||t.time>end)continue;
+     if(t.time<from||t.time>now)continue;
      count++;qtySum+=t.qty;quoteSum+=t.notional;
      if(t.buy)buy+=t.notional;else sell+=t.notional;
     }
     diag.windowEvents[i]+=count;
-    // Если за сформированное окно не было сделок, данных для показателей нет.
     netUSDT.push(count?buy-sell:null);
     avgPrice.push(count&&qtySum>0?quoteSum/qtySum:null);
-    frequency.push(count?count/WINDOWS[i]/60:null);
+    frequency.push(count?count/(durationMs/1000):null);
    }
-   // Последняя цена исполнения сравнивается с VWAP каждого собственного окна.
    const priceChange=avgPrice.map(v=>Number.isFinite(v)&&v>0&&Number.isFinite(lastTrade)&&lastTrade>0?(lastTrade-v)/v*100:null);
    row.netTradeUSDT=netUSDT;
-   row.avgTradePriceChange=priceChange;row.tradeFrequency=frequency;
+   row.avgTradePriceChange=priceChange;
+   row.tradeFrequency=frequency;
    if(list.length)ready++;
   }
   diag.state=socket&&socket.readyState===WebSocket.OPEN?'соединение открыто':'соединение не открыто';
@@ -409,6 +417,7 @@ function createFuturesTradeStream(rows){
    'ДИАГНОСТИКА СДЕЛОК FUTURES · '+diag.state,
    'Сообщений WebSocket: '+diag.frames+' · распознано сделок: '+diag.valid+' · некорректных: '+diag.invalid+' · неизвестных: '+diag.unknown,
    'Монет с поступившими сделками: '+(rows.length-zero)+'/'+rows.length+' · без сделок: '+zero,
+   'Минутных корзин истории: '+diag.minuteBuckets,
    'Последнее сообщение: '+age(diag.lastMessageAt)+' · последняя сделка: '+age(diag.lastTradeAt),
    'Сделок в 6 независимых окнах (от короткого к длинному): '+diag.windowEvents.join(' / '),
    'WebSocket: '+(socket?['CONNECTING','OPEN','CLOSING','CLOSED'][socket.readyState]||socket.readyState:'не создан')+
@@ -417,7 +426,8 @@ function createFuturesTradeStream(rows){
   ].filter(Boolean).join('\\n');
  }
  async function start(){
-  if(!rows.length)return 0;startedAt=Date.now();diag.state='подключение';diag.error='';diag.closeCode=null;diag.closeReason='';
+  if(!rows.length)return 0;
+  startedAt=Date.now();diag.state='подключение';diag.error='';diag.closeCode=null;diag.closeReason='';
   await new Promise((resolve,reject)=>{
    let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;diag.state='тайм-аут подключения';diag.error='WebSocket не открылся за 15 секунд';reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
