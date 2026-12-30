@@ -47,12 +47,9 @@ h1{
 
 .tablewrap{
  width:100%;
- overflow-x:auto;
- overflow-y:visible;
+ overflow:visible;
  max-height:none;
  border:1px solid #303a45;
- -webkit-overflow-scrolling:touch;
- overscroll-behavior-x:contain;
 }
 
 table{
@@ -100,11 +97,8 @@ th[data-sort-col]:active{background:#38516a}
 th[data-sort-col]:hover{background:#34495d}
 
 
-/* Отдельная закреплённая левая шторка из двух столбцов */
-.tablewrap{
- position:relative;
- isolation:isolate;
-}
+/* Два первых столбца закреплены относительно окна браузера.
+   Горизонтальная прокрутка выполняется всей страницей, без внутреннего контейнера. */
 #tbl th:first-child,#tbl td:first-child{
  position:-webkit-sticky!important;
  position:sticky!important;
@@ -154,7 +148,7 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{overflow-x:auto;overflow-y:visible;max-height:none}
+ .tablewrap{overflow:visible;max-height:none}
 }
 
 
