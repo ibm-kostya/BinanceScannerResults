@@ -950,9 +950,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
   });
-  // Частота сделок всегда неотрицательна: сортируем её просто по величине.
-  // Для 24ч % и цены сохраняем сопоставление сильных плюсов и минусов вокруг центра.
-  const isFrequencyColumn=false;
+  // Цена и чистая частота знаковые: плюсы идут к центру сверху,
+   // минусы — к центру снизу; сортировка использует знак самого показателя.
+   const isFrequencyColumn=false;
   if(isFrequencyColumn){
    const valueFor=row=>vals(row)[manualSortColumn-1];
    rows.sort((a,b)=>{
