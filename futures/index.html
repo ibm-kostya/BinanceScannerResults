@@ -196,6 +196,7 @@ function createWsApiClient(url,label){
  return {request,close};
 }
 const futuresApi=createWsApiClient('wss://ws-fapi.binance.com/ws-fapi/v1','Futures');
+const spotApi=createWsApiClient('wss://ws-api.binance.com:443/ws-api/v3','Spot');
 // Поток минутных свечей Futures. История накапливается только из WebSocket.
 function createFuturesPriceStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
@@ -706,24 +707,29 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null]
+   orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
   // Весь список сохраняем без фильтрации; порядок строк задаёт история корреляции.
-  // Стакан Futures рассчитывается для каждой полученной монеты.
+  // Стаканы Futures и Spot рассчитываются для каждой полученной монеты.
   const bookCandidates=rows.slice();
   for(const row of rows){
    row.orderBookChanges=[null,null,null,null,null,null];
+   row.spotOrderBookChanges=[null,null,null,null,null,null];
   }
   const futuresDepthManager=createLocalDepthManager(bookCandidates,'Futures');
+  const spotDepthManager=createLocalDepthManager(bookCandidates,'Spot');
   const futuresPriceManager=createFuturesPriceStream(bookCandidates);
-  activeDepthManagers=[futuresDepthManager];
+  activeDepthManagers=[futuresDepthManager,spotDepthManager];
   activePriceManager=futuresPriceManager;
-  const futuresBookResult=await futuresDepthManager.start();
+  const [futuresBookResult,spotBookResult]=await Promise.all([
+   futuresDepthManager.start(),spotDepthManager.start()
+  ]);
   await futuresPriceManager.start();
-  futuresApi.close();
+  futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
+  const spotBookOk=spotBookResult.ready;
   renderBookErrors();
   renderBookGroups();
   // Keep 24h change as data only. render() preserves manual table sorting.
@@ -733,29 +739,30 @@ async function scan(){
   liveBookTimer=setInterval(()=>{
    if(!busy&&activeDepthManagers.length){
     const readyF=activeDepthManagers[0].compute();
+    const readyS=activeDepthManagers[1].compute();
     renderBookErrors();
     renderBookGroups();
     const livePrices=activePriceManager?activePriceManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+'+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
   const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance WebSocket API + WebSocket streams';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · kline-потоки '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+'+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · kline-потоки '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+' · Spot стаканы '+spotBookOk+'/'+contracts.length+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
   $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Проверь WebSocket-соединение и доступность Binance.';
-  $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых данных.</div>';
+  $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -833,7 +840,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
 
  const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
