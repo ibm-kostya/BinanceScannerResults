@@ -538,7 +538,7 @@ function createFuturesTradeStream(rows){
 let liveBookTimer=null;
 function updateAccumulatedBookImbalance(rows,manager,now){
  if(!manager||typeof manager.getCurrentImbalance!=='function')return;
- const stepMs=33000;
+ const stepMs=PRICE_WINDOW_STEP*60000;
  for(const row of rows){
   if(!Array.isArray(row.bookImbalance))row.bookImbalance=Array(12).fill(null);
   if(!Number.isFinite(row._bookNextAccumulationAt))row._bookNextAccumulationAt=now+stepMs;
@@ -945,7 +945,7 @@ async function scan(){
   activeDepthManagers=[futuresDepthManager];activePriceManager=futuresPriceManager;activeTradeManager=tradeManager;
   const futuresBookResult=await futuresDepthManager.start();
   const bookAccumulationStart=Date.now();
-  for(const row of rows)row._bookNextAccumulationAt=bookAccumulationStart+33000;
+  for(const row of rows)row._bookNextAccumulationAt=bookAccumulationStart+PRICE_WINDOW_STEP*60000;
   await Promise.all([futuresPriceManager.start(),tradeManager.start()]);
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
