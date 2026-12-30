@@ -51,9 +51,10 @@ h1{
  overflow-x:auto;
  overflow-y:visible;
  max-height:none;
- border:1px solid #303a45;
+ border:0;
  -webkit-overflow-scrolling:touch;
 }
+.tablewrap:has(#tbl:empty){display:none}
 
 table{
  border-collapse:separate;
@@ -151,7 +152,7 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px}
- .tablewrap{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;max-height:none}
+ .tablewrap{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;max-height:none;border:0}
 }
 
 
