@@ -446,9 +446,9 @@ function createFuturesTradeStream(rows){
   for(const row of rows){
    const list=history.get(row.symbol)||[];
    const frequency=[];
-   for(let i=0;i<WINDOWS.length;i++){
-    const durationMs=WINDOWS[i]*60000,from=now-durationMs;
-    if(!startedAt||now-startedAt<durationMs){frequency.push(null);continue;}
+   for(let i=0;i<1;i++){
+    const durationMs=PRICE_WINDOW_STEP*60000,from=now-durationMs;
+    if(!startedAt||now-startedAt<PRICE_WINDOW_STEP*60000){frequency.push(null);continue;}
     let count=0;
     for(const trade of list){
      if(trade.time<from||trade.time>now)continue;
@@ -458,7 +458,17 @@ function createFuturesTradeStream(rows){
     if(!count){frequency.push(null);continue;}
     frequency.push(count/(durationMs/1000));
    }
-   row.tradeFrequency=frequency;
+   row._currentTradeFrequency=frequency[0];
+   row.tradeFrequency=row._accumulatedTradeFrequency||Array(12).fill(null);
+   const stepMs=PRICE_WINDOW_STEP*60000;
+   if(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
+    const previous=row._accumulatedTradeFrequency||Array(12).fill(null);
+    for(let j=0;j<11;j++)row._accumulatedTradeFrequency[j]=previous[j+1];
+    row._accumulatedTradeFrequency[11]=row._currentTradeFrequency==null?previous[11]:row._currentTradeFrequency;
+    row.tradeFrequency=row._accumulatedTradeFrequency.slice();
+    row._frequencyNextAccumulationAt+=stepMs;
+    if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
+   }
    if((perSymbol.get(row.symbol)||0)>0)ready++;
   }
   const open=groupStats.filter(x=>x.state==='открыт').length;
@@ -872,7 +882,7 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   bookImbalanceChanges:Array(12).fill(null),tradeImbalanceChanges:Array(12).fill(null),_accumulatedBookImbalance:Array(12).fill(null),_accumulatedTradeImbalance:Array(12).fill(null),_imbalanceNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,tradeFrequency:Array(6).fill(null)
+   _accumulatedTradeFrequency:Array(12).fill(null),tradeFrequency:Array(12).fill(null),_frequencyNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
@@ -904,7 +914,6 @@ async function scan(){
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     const liveTrades=activeTradeManager?activeTradeManager.compute():0;
-    updateAccumulatedImbalances(lastRows,activeDepthManagers[0],activeTradeManager);
     render(lastRows,true);
     $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · сделки Futures '+liveTrades+'/'+lastRows.length+' · обновления в реальном времени';
    }
@@ -920,24 +929,10 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
-function updateAccumulatedImbalances(rows,bookManager,tradeManager){
- const stepMs=PRICE_WINDOW_STEP*60000,now=Date.now();
- for(const row of rows){
-  const to=row._imbalanceNextAccumulationAt;if(!Number.isFinite(to)||now<to)continue;
-  const from=to-stepMs;
-  const bookValue=bookManager&&bookManager.getIntervalImbalance?bookManager.getIntervalImbalance(row.symbol,from,to):null;
-  const tradeValue=tradeManager&&tradeManager.getIntervalImbalance?tradeManager.getIntervalImbalance(row.symbol,from,to):null;
-  const pb=row._accumulatedBookImbalance.slice(),pt=row._accumulatedTradeImbalance.slice();
-  for(let i=0;i<11;i++){row._accumulatedBookImbalance[i]=pb[i+1];row._accumulatedTradeImbalance[i]=pt[i+1];}
-  row._accumulatedBookImbalance[11]=bookValue==null?pb[11]:(pb[11]==null?bookValue:pb[11]+bookValue);
-  row._accumulatedTradeImbalance[11]=tradeValue==null?pt[11]:(pt[11]==null?tradeValue:pt[11]+tradeValue);
-  row.bookImbalanceChanges=row._accumulatedBookImbalance.slice();row.tradeImbalanceChanges=row._accumulatedTradeImbalance.slice();
-  row._imbalanceNextAccumulationAt+=stepMs;if(row._imbalanceNextAccumulationAt<=now)row._imbalanceNextAccumulationAt=now+stepMs;
- }
-}
+
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.bookImbalanceChanges||Array(12).fill(null)),...(x.tradeImbalanceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse()];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -1015,7 +1010,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(12-i)),...Array.from({length:12},(_,i)=>'Перевес сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок /с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Частота сделок /с '+(i+1))];
 
  const scales=Array.from({length:55},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
