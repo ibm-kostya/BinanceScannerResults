@@ -355,9 +355,9 @@ function createFuturesTradeStream(rows){
  for(let i=0;i<rows.length;i+=GROUP_SIZE)groups.push(rows.slice(i,i+GROUP_SIZE));
  const history=new Map(rows.map(row=>[row.symbol,[]]));
  const perSymbol=new Map(rows.map(row=>[row.symbol,0]));
- const groupStats=groups.map((items,index)=>({index:index+1,symbols:items.length,state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:''}));
+ const groupStats=groups.map((items,index)=>({index:index+1,symbols:items.length,state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:'',reconnects:0}));
  const diag={state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,windowEvents:Array(6).fill(0)};
- const sockets=[];
+ const sockets=[],reconnectTimers=[],retryAttempts=Array(groups.length).fill(0);
  let closed=false,startedAt=0;
  const rowGroup=new Map();
  groups.forEach((items,index)=>items.forEach(row=>rowGroup.set(row.symbol,index)));
@@ -372,6 +372,66 @@ function createFuturesTradeStream(rows){
   perSymbol.set(t.s,(perSymbol.get(t.s)||0)+1);d.valid++;diag.valid++;d.lastTradeAt=Date.now();diag.lastTradeAt=d.lastTradeAt;d.error='';
   const cutoff=Date.now()-WINDOWS[5]*60000-120000;
   const list=history.get(t.s);while(list.length&&list[0].time<cutoff)list.shift();
+ }
+ function scheduleReconnect(index){
+  if(closed||reconnectTimers[index]!==undefined)return;
+  const d=groupStats[index],attempt=retryAttempts[index]++;
+  const delay=Math.min(3000*Math.pow(2,Math.min(attempt,4)),30000);
+  d.state='переподключение через '+Math.round(delay/1000)+' с';
+  reconnectTimers[index]=setTimeout(()=>{
+   reconnectTimers[index]=undefined;
+   connectGroup(index,false);
+  },delay);
+ }
+ function connectGroup(index,initial){
+  if(closed)return Promise.resolve(false);
+  const d=groupStats[index],items=groups[index];
+  if(!items||!items.length)return Promise.resolve(false);
+  d.state='подключение';d.error='';
+  const streams=items.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
+  let settled=false,resolveInitial;
+  const result=initial?new Promise(resolve=>{resolveInitial=resolve;}):null;
+  let socket;
+  try{socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);}
+  catch(error){
+   d.state='ошибка';d.error=String(error&&error.message||error);
+   if(initial&&resolveInitial)resolveInitial(false);
+   scheduleReconnect(index);
+   return result||Promise.resolve(false);
+  }
+  sockets[index]=socket;
+  const finishInitial=ok=>{if(initial&&!settled){settled=true;resolveInitial(ok);}};
+  const timeout=setTimeout(()=>{
+   if(sockets[index]!==socket)return;
+   d.state='тайм-аут';d.error='не открылся за 15 секунд';
+   finishInitial(false);
+   try{socket.close();}catch(_){}
+   if(sockets[index]===socket)scheduleReconnect(index);
+  },15000);
+  socket.onopen=()=>{
+   if(sockets[index]!==socket)return;
+   clearTimeout(timeout);d.state='открыт';d.error='';retryAttempts[index]=0;
+   if(d.reconnects>0)d.reconnects++;
+   finishInitial(true);
+  };
+  socket.onmessage=event=>{if(sockets[index]===socket)onMessage(index,event);};
+  socket.onerror=()=>{
+   if(sockets[index]!==socket)return;
+   d.state='ошибка';d.error='ошибка WebSocket';
+   finishInitial(false);
+   try{socket.close();}catch(_){}
+  };
+  socket.onclose=e=>{
+   clearTimeout(timeout);
+   if(sockets[index]!==socket)return;
+   sockets[index]=null;
+   d.closeCode=e.code;d.closeReason=e.reason||'причина не передана';
+   if(closed){d.state='остановлен';return;}
+   d.state='закрыт';d.error=d.error||'поток неожиданно закрылся';
+   finishInitial(false);
+   scheduleReconnect(index);
+  };
+  return result||Promise.resolve(true);
  }
  function compute(){
   const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);
@@ -414,26 +474,23 @@ function createFuturesTradeStream(rows){
    'Сделок в 6 независимых окнах (от короткого к длинному): '+diag.windowEvents.join(' / '),
    'Последнее сообщение: '+age(diag.lastMessageAt)+' · последняя сделка: '+age(diag.lastTradeAt)
   ];
-  for(const d of groupStats)lines.push('Группа '+d.index+' ('+d.symbols+' тикеров): '+d.state+' · сообщений '+d.frames+' · сделок '+d.valid+(d.error?' · '+d.error:'')+(d.closeCode!==null?' · закрытие '+d.closeCode+' '+d.closeReason:''));
+  for(const d of groupStats)lines.push('Группа '+d.index+' ('+d.symbols+' тикеров): '+d.state+' · сообщений '+d.frames+' · сделок '+d.valid+' · переподключений '+d.reconnects+(d.error?' · '+d.error:'')+(d.closeCode!==null?' · закрытие '+d.closeCode+' '+d.closeReason:''));
   return lines.join('\\n');
  }
  async function start(){
   if(!rows.length)return 0;
   startedAt=Date.now();diag.state='подключение';
-  const results=await Promise.all(groups.map((items,index)=>new Promise(resolve=>{
-   const d=groupStats[index],streams=items.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
-   let settled=false;const socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);sockets[index]=socket;
-   const timeout=setTimeout(()=>{if(!settled){settled=true;d.state='тайм-аут';d.error='не открылся за 15 секунд';resolve(false);try{socket.close()}catch(_){}}},15000);
-   socket.onopen=()=>{d.state='открыт';if(!settled){settled=true;clearTimeout(timeout);resolve(true);}};
-   socket.onmessage=event=>onMessage(index,event);
-   socket.onerror=()=>{d.state='ошибка';d.error='ошибка WebSocket';if(!settled){settled=true;clearTimeout(timeout);resolve(false);}};
-   socket.onclose=e=>{d.state=closed?'остановлен':'закрыт';d.closeCode=e.code;d.closeReason=e.reason||'причина не передана';if(!closed)d.error=d.error||'поток неожиданно закрылся';if(!settled){settled=true;clearTimeout(timeout);resolve(false);}};
-  })));
+  const results=await Promise.all(groups.map((items,index)=>connectGroup(index,true)));
   if(!results.some(Boolean))throw new Error('Не открылся ни один поток сделок Futures. '+getDiagnostics());
   compute();
   return compute();
  }
- function close(){closed=true;for(const socket of sockets)if(socket){try{socket.close()}catch(_){}}diag.state='остановлено';}
+ function close(){
+  closed=true;
+  for(let i=0;i<reconnectTimers.length;i++)if(reconnectTimers[i]!==undefined){clearTimeout(reconnectTimers[i]);reconnectTimers[i]=undefined;}
+  for(const socket of sockets)if(socket){try{socket.close();}catch(_){}}
+  diag.state='остановлено';
+ }
  return {start,compute,close,getDiagnostics};
 }
 let liveBookTimer=null;
