@@ -354,9 +354,9 @@ function createFuturesTradeStream(rows){
   let msg;try{msg=JSON.parse(event.data)}catch(e){d.invalid++;diag.invalid++;d.error='JSON: '+String(e&&e.message||e);return;}
   const t=msg.data||msg;
   if(!t||!t.s||!history.has(t.s)||rowGroup.get(t.s)!==index){d.unknown++;diag.unknown++;return;}
-  const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
-  if(!(price>0)||!(qty>0)||!Number.isFinite(time)||typeof t.m!=='boolean'){d.invalid++;diag.invalid++;d.error='Некорректные поля сделки';return;}
-  history.get(t.s).push({time,price,qty,notional:price*qty,buy:t.m===false});
+  const price=Number(t.p),qty=Number(t.q),time=Number(t.T),firstTradeId=Number(t.f),lastTradeId=Number(t.l);
+  if(!(price>0)||!(qty>0)||!Number.isFinite(time)||typeof t.m!=='boolean'||!Number.isInteger(firstTradeId)||!Number.isInteger(lastTradeId)||lastTradeId<firstTradeId){d.invalid++;diag.invalid++;d.error='Некорректные поля сделки';return;}
+  history.get(t.s).push({time,price,qty,notional:price*qty,buy:t.m===false,count:lastTradeId-firstTradeId+1});
   perSymbol.set(t.s,(perSymbol.get(t.s)||0)+1);d.valid++;diag.valid++;d.lastTradeAt=Date.now();diag.lastTradeAt=d.lastTradeAt;d.error='';
   const cutoff=Date.now()-WINDOWS[5]*60000-120000;
   const list=history.get(t.s);while(list.length&&list[0].time<cutoff)list.shift();
@@ -438,21 +438,22 @@ function createFuturesTradeStream(rows){
   for(const row of rows){
    const list=history.get(row.symbol)||[];
    if(!Array.isArray(row._accumulatedTradeFrequency))row._accumulatedTradeFrequency=Array(12).fill(null);
-   // Каждая запись — фактическое число сделок в секунду за отдельное,
-   // неперекрывающееся окно. Значения не вычитаются и не суммируются.
+   // Чистая частота: разница количества агрессивных покупок и продаж
+   // за окно, в пересчёте на секунду; затем результат накапливается как цена.
    if(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
-   const windowEnd=row._frequencyNextAccumulationAt;
+    const windowEnd=row._frequencyNextAccumulationAt;
     const windowStart=windowEnd-stepMs;
-    let count=0;
+    let buyCount=0,sellCount=0;
     for(const trade of list){
      if(trade.time<windowStart||trade.time>=windowEnd)continue;
-     count++;
+     if(trade.buy)buyCount+=trade.count;else sellCount+=trade.count;
     }
-    diag.windowEvents[0]+=count;
-    const actualFrequency=count/stepSeconds;
+    diag.windowEvents[0]+=buyCount+sellCount;
+    const netFrequency=(buyCount-sellCount)/stepSeconds;
     for(let j=0;j<11;j++)row._accumulatedTradeFrequency[j]=row._accumulatedTradeFrequency[j+1];
-    row._accumulatedTradeFrequency[11]=actualFrequency;
-    row._currentTradeFrequency=actualFrequency;
+    const previous=row._accumulatedTradeFrequency[11];
+    row._accumulatedTradeFrequency[11]=previous==null?netFrequency:previous+netFrequency;
+    row._currentTradeFrequency=netFrequency;
     row._frequencyNextAccumulationAt+=stepMs;
    }
     if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
@@ -941,7 +942,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
   });
   // Частота сделок всегда неотрицательна: сортируем её просто по величине.
   // Для 24ч % и цены сохраняем сопоставление сильных плюсов и минусов вокруг центра.
-  const isFrequencyColumn=manualSortColumn>=14&&manualSortColumn<=25;
+  const isFrequencyColumn=false;
   if(isFrequencyColumn){
    const valueFor=row=>vals(row)[manualSortColumn-1];
    rows.sort((a,b)=>{
@@ -979,7 +980,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Частота сделок /с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1))];
 
  const scales=Array.from({length:26},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
