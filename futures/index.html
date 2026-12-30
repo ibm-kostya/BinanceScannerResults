@@ -239,12 +239,9 @@ function createFuturesPriceStream(rows){
    row._accumulatedVolumeChanges[11]=newVolume==null?oldVolume1:(oldVolume1==null?newVolume:oldVolume1+newVolume);
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
    if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
-   row.regressionHistory.pop();
-   row.regressionHistory.unshift(calculatePriceFromVolumeRegressionSlope(row._accumulatedPriceChanges,row._accumulatedVolumeChanges));
   }
   row.priceChanges=row._accumulatedPriceChanges.slice();
   row.volumeChanges=row._accumulatedVolumeChanges.slice();
-  row.currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(row.priceChanges,row.volumeChanges);
   row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
  }
  function onMessage(event){
@@ -702,28 +699,6 @@ function sumVolumeBetweenWindows(candles,fromMinutes,toMinutes,field){
   const denominator=Math.abs(current)+Math.abs(previous);
   return denominator===0?0:(current-previous)/denominator*100;
  }
-function calculatePriceFromVolumeRegressionSlope(priceChanges,volumeChanges){
- // Линейная регрессия: X = изменение объёма, Y = изменение цены.
- // Наклон показывает изменение цены на один процентный пункт изменения объёма.
- if(!Array.isArray(priceChanges)||!Array.isArray(volumeChanges)||priceChanges.length!==12||volumeChanges.length!==12)return null;
- const pairs=[];
- for(let i=0;i<12;i++){
-  const p=priceChanges[i],v=volumeChanges[i];
-  if(p==null||v==null||p===''||v==='')continue;
-  const price=Number(p),volume=Number(v);
-  if(!Number.isFinite(price)||!Number.isFinite(volume))continue;
-  pairs.push({price,volume});
- }
- if(pairs.length<3)return null;
- const meanPrice=pairs.reduce((sum,x)=>sum+x.price,0)/pairs.length;
- const meanVolume=pairs.reduce((sum,x)=>sum+x.volume,0)/pairs.length;
- let covariance=0,varianceVolume=0;
- for(const x of pairs){
-  const dx=x.volume-meanVolume,dy=x.price-meanPrice;
-  covariance+=dx*dy;varianceVolume+=dx*dx;
- }
- return varianceVolume>0?covariance/varianceVolume:null;
-}
 function calc(symbol,candles,ticker,premium){
  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
  const volumeChanges=PRICE_WINDOWS.slice(1).map((w,i)=>{
@@ -733,11 +708,10 @@ function calc(symbol,candles,ticker,premium){
   return net==null||total==null||total<=0?null:net/total*100;
  }).reverse();
  const priceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i]));priceChanges.reverse();
- const currentRegressionSlope=calculatePriceFromVolumeRegressionSlope(priceChanges,volumeChanges);
  const last=candles[candles.length-1];
  return {symbol,ticker:symbol.replace(/USDT$/,''),change24h:Number(ticker.priceChangePercent),lastPrice:Number(ticker.lastPrice),
  markPrice:Number(premium.markPrice),indexPrice:Number(premium.indexPrice),fundingRate:Number(premium.lastFundingRate)*100,
- quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,currentRegressionSlope,regressionHistory:Array(12).fill(null),_lastMetricCandleStart:null,candleEnd:last.end,candleCount:candles.length,
+ quoteVolume24h:Number(ticker.quoteVolume),priceChanges,volumeChanges,_lastMetricCandleStart:null,candleEnd:last.end,candleCount:candles.length,
  _priceCandles:candles,_livePrice:Number(ticker.lastPrice)};
 }
 async function scan(){
@@ -768,7 +742,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    orderBookChanges:[null,null,null,null,null,null],netTradeUSDT:Array(6).fill(null),tradeFrequency:Array(6).fill(null)
   }));
@@ -920,7 +894,7 @@ $('tbl').addEventListener('click',event=>{
  }else{manualSortColumn=column;manualSortDirection=column===0?1:-1;}
  if(lastRows.length)render(lastRows,true,manualSortColumn!==null);
 });
-// Автоматический запуск при открытии страницы; кнопка позволяет перезапустить сканирование.
+// Запуск сканера только вручную по кнопке.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
 
 
