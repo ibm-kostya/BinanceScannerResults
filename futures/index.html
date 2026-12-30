@@ -214,30 +214,25 @@ function createFuturesPriceStream(rows){
    const total=sumVolumeBetweenWindows(candles,from,w,'quoteVolume');
    return net==null||total==null||total<=0?null:net/total*100;
   }).reverse();
-  // На каждом завершённом цикле вся история сдвигается на одну позицию:
-  // прежняя Цена 1 становится Ценой 2, Цена 2 — Ценой 3 и т.д.
-  // Новое значение добавляется только в Цену 1; остальные точки не пересчитываются.
+  // Цена 1 накапливает новые изменения. На каждом цикле её прошлый
+  // накопленный результат переходит в Цену 2, прошлый результат Цены 2 — в Цену 3 и т.д.
+  // Точки 2–12 ничего не прибавляют: они только передают дальше предыдущий результат.
   if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(null);
   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(null);
   const now=Date.now();
   if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
-   const previousPrice=row._accumulatedPriceChanges;
-   const previousVolume=row._accumulatedVolumeChanges;
-   if(previousPrice.some(value=>value!=null)||previousVolume.some(value=>value!=null)){
-    for(let i=0;i<11;i++){
-     row._accumulatedPriceChanges[i]=previousPrice[i+1];
-     row._accumulatedVolumeChanges[i]=previousVolume[i+1];
-    }
-   }else{
-    // Первый снимок заполняет всю исходную волну.
-    row._accumulatedPriceChanges=cyclePriceChanges.slice();
-    row._accumulatedVolumeChanges=cycleVolumeChanges.slice();
+   const previousPrice=row._accumulatedPriceChanges.slice();
+   const previousVolume=row._accumulatedVolumeChanges.slice();
+   // Сдвигаем уже накопленные результаты: Цена 1 -> Цена 2 -> Цена 3 ...
+   for(let i=0;i<11;i++){
+    row._accumulatedPriceChanges[i]=previousPrice[i+1];
+    row._accumulatedVolumeChanges[i]=previousVolume[i+1];
    }
-   // Массивы расположены в обратном порядке: последний индекс — Цена 1 / Объём 1.
-   if(previousPrice.some(value=>value!=null)||previousVolume.some(value=>value!=null)){
-    row._accumulatedPriceChanges[11]=cyclePriceChanges[11];
-    row._accumulatedVolumeChanges[11]=cycleVolumeChanges[11];
-   }
+   // Только Цена 1 / Объём 1 накапливает новое изменение текущего цикла.
+   const oldPrice1=previousPrice[11],newPrice=cyclePriceChanges[11];
+   const oldVolume1=previousVolume[11],newVolume=cycleVolumeChanges[11];
+   row._accumulatedPriceChanges[11]=newPrice==null?oldPrice1:(oldPrice1==null?newPrice:oldPrice1+newPrice);
+   row._accumulatedVolumeChanges[11]=newVolume==null?oldVolume1:(oldVolume1==null?newVolume:oldVolume1+newVolume);
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
    if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
    row.regressionHistory.pop();
