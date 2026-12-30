@@ -350,7 +350,7 @@ function createFuturesMarkPriceStream(){
 function createFuturesTradeStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
  const STEP=(1.648054846-1.018575307)*60000,START=1.018575307*60000;
- const trades=new Map(rows.map(row=>[row.symbol,[]]));let socket=null,closed=false;
+ const trades=new Map(rows.map(row=>[row.symbol,[]]));let socket=null,closed=false,startedAt=0;
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}const t=msg.data||msg;
   if(!t||!trades.has(t.s))return;const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
@@ -362,12 +362,13 @@ function createFuturesTradeStream(rows){
   const now=Date.now();let ready=0;
   for(const row of rows){const list=trades.get(row.symbol)||[],net=[],frequency=[];
    for(let i=0;i<6;i++){const end=now-(START+i*STEP),start=end-STEP;let buy=0,sell=0,count=0;
+    if(!startedAt||start<startedAt){net.push(null);frequency.push(null);continue;}
     for(const t of list){if(t.time<start||t.time>=end)continue;count++;if(t.buy)buy+=t.notional;else sell+=t.notional;}
     const total=buy+sell;net.push(total>0?(buy-sell)/total*100:null);frequency.push(count/(STEP/1000));
    }row.netTradeVolumePct=net;row.tradeFrequency=frequency;if(list.length)ready++;
   }return ready;
  }
- async function start(){if(!rows.length)return 0;await new Promise((resolve,reject)=>{
+ async function start(){if(!rows.length)return 0;startedAt=Date.now();await new Promise((resolve,reject)=>{
   let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
