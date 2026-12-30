@@ -57,6 +57,52 @@ h1{
 }
 .tablewrap:has(#tbl:empty){display:none}
 
+/* Полноэкранная выдвижная шторка таблицы */
+#curtainToggle{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ margin:0 0 8px;padding:8px 12px;border:1px solid #71869b;border-radius:6px;
+ background:#202832;color:#fff;font:600 12px system-ui;cursor:pointer;
+}
+#tablewrap.curtain-open{
+ position:fixed!important;inset:0!important;z-index:9999!important;
+ display:block!important;width:100vw!important;height:100vh!important;height:100dvh!important;
+ max-width:none!important;max-height:none!important;margin:0!important;padding:8px!important;
+ overflow:auto!important;overscroll-behavior:contain;background:#101318!important;
+ border:0!important;isolation:isolate;
+ animation:curtainSlideIn .22s ease-out both;
+}
+@keyframes curtainSlideIn{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+#tablewrap.curtain-open #tbl{
+ width:1390px!important;min-width:1390px!important;max-width:1390px!important;
+ table-layout:fixed!important;
+}
+#tablewrap.curtain-open #tbl th,
+#tablewrap.curtain-open #tbl td{
+ font-size:13px!important;line-height:normal!important;letter-spacing:-.15px!important;
+ padding:7px 1px!important;
+}
+#tablewrap.curtain-open #tbl th:first-child,
+#tablewrap.curtain-open #tbl td:first-child{
+ width:90px!important;min-width:90px!important;max-width:90px!important;left:0!important;
+}
+#tablewrap.curtain-open #tbl th:nth-child(2),
+#tablewrap.curtain-open #tbl td:nth-child(2){
+ width:52px!important;min-width:52px!important;max-width:52px!important;left:90px!important;
+}
+#curtainClose{
+ display:none;position:fixed;top:10px;right:10px;z-index:10001;
+ padding:8px 12px;border:1px solid #71869b;border-radius:6px;
+ background:#202832;color:#fff;font:600 12px system-ui;cursor:pointer;
+}
+#tablewrap.curtain-open~#curtainClose{display:block}
+@media(max-width:700px){
+ #tablewrap.curtain-open #tbl th:nth-child(n+3),
+ #tablewrap.curtain-open #tbl td:nth-child(n+3){
+  width:52px!important;min-width:52px!important;max-width:52px!important;
+ }
+}
+
+
 table{
  border-collapse:separate;
  border-spacing:0;
@@ -188,7 +234,9 @@ th:nth-child(56),td:nth-child(56){
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
 <div class="meta" id="meta">Сканер на паузе. Запросы REST к Binance не выполняются.</div>
 <div class="stats" id="stats"></div>
+<button id="curtainToggle" type="button" aria-expanded="false">⛶ На весь экран</button>
 <div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
+<button id="curtainClose" type="button">Закрыть ✕</button>
 <div id="status" role="status" aria-live="polite" style="display:block;width:100%;max-width:100%;box-sizing:border-box;margin:12px 0;padding:0;border:0;border-radius:0;background:transparent;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
 <div id="bookGroups" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
 <div id="bookErrors" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #b7791f;border-radius:7px;background:#302719;color:#ffe3ad;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
@@ -1065,6 +1113,18 @@ $('tbl').addEventListener('click',event=>{
  }else{manualSortColumn=column;manualSortDirection=column===0?1:-1;}
  if(lastRows.length)render(lastRows,true,manualSortColumn!==null);
 });
+// Полноэкранная шторка: таблица не перестраивается и данные не копируются.
+const curtainWrap=$('tablewrap'),curtainToggle=$('curtainToggle'),curtainClose=$('curtainClose');
+function setCurtain(open){
+ curtainWrap.classList.toggle('curtain-open',open);
+ curtainToggle.setAttribute('aria-expanded',String(open));
+ curtainToggle.textContent=open?'Свернуть таблицу':'⛶ На весь экран';
+ if(open){curtainWrap.scrollLeft=0;curtainWrap.scrollTop=0;curtainClose.focus();}
+ else curtainToggle.focus();
+}
+curtainToggle.addEventListener('click',()=>setCurtain(!curtainWrap.classList.contains('curtain-open')));
+curtainClose.addEventListener('click',()=>setCurtain(false));
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&curtainWrap.classList.contains('curtain-open'))setCurtain(false);});
 // Запуск сканера только вручную по кнопке.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
 
