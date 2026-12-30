@@ -940,6 +940,8 @@ async function scan(){
   const tradeManager=createFuturesTradeStream(bookCandidates);
   activeDepthManagers=[futuresDepthManager];activePriceManager=futuresPriceManager;activeTradeManager=tradeManager;
   const futuresBookResult=await futuresDepthManager.start();
+  const bookAccumulationStart=Date.now();
+  for(const row of rows)row._bookNextAccumulationAt=bookAccumulationStart+PRICE_WINDOW_STEP*60000;
   await Promise.all([futuresPriceManager.start(),tradeManager.start()]);
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
