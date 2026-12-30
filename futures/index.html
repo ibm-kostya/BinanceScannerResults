@@ -781,6 +781,33 @@ function render(rows,preserveScroll=false,applyManualSort=false){
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
   });
+  // Центрированная ручная сортировка: сильнейший плюс — в строке 50,
+  // сильнейший минус — в строке 51; дальше значения расходятся от центра.
+  if(manualSortColumn>0){
+   const valueFor=row=>manualSortColumn===1?row.change24h:vals(row)[manualSortColumn-1];
+   const positive=[],negative=[],neutral=[];
+   for(const row of rows){
+    const value=valueFor(row);
+    if(value===null||value===undefined||value===''||!Number.isFinite(Number(value))||Number(value)===0)neutral.push(row);
+    else if(Number(value)>0)positive.push(row);
+    else negative.push(row);
+   }
+   positive.sort((a,b)=>Number(valueFor(b))-Number(valueFor(a)));
+   negative.sort((a,b)=>Number(valueFor(a))-Number(valueFor(b)));
+   const centered=Array(rows.length).fill(null);
+   // Положительные занимают верхнюю половину, начиная с 50-й строки.
+   for(let i=0;i<Math.min(positive.length,50);i++)centered[49-i]=positive[i];
+   // Отрицательные занимают нижнюю половину, начиная с 51-й строки.
+   for(let i=0;i<Math.min(negative.length,50);i++)centered[50+i]=negative[i];
+   // Если одна сторона переполнена, её остаток уходит к дальнему краю
+   // свободной половины, не вытесняя самые сильные значения у центра.
+   let extraPositive=positive.slice(50),extraNegative=negative.slice(50);
+   for(let i=99;i>=50&&extraPositive.length;i--)if(centered[i]===null)centered[i]=extraPositive.shift();
+   for(let i=0;i<50&&extraNegative.length;i++)if(centered[i]===null)centered[i]=extraNegative.shift();
+   let rest=neutral.concat(extraPositive,extraNegative);
+   for(let i=0;i<centered.length;i++)if(centered[i]===null)centered[i]=rest.shift();
+   rows=centered.filter(Boolean);
+  }
   manualOrderSymbols=rows.map(row=>row.symbol);
  }else if(manualOrderSymbols){
   const positions=new Map(manualOrderSymbols.map((symbol,index)=>[symbol,index]));
