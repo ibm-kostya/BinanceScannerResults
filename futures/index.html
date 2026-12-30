@@ -104,8 +104,8 @@ th:first-child,td:first-child{
 }
 
 /* Все числовые столбцы, включая стаканы, имеют одинаковую ширину */
-th:nth-child(n+2):nth-child(-n+50),
-td:nth-child(n+2):nth-child(-n+50){
+th:nth-child(n+2):nth-child(-n+56),
+td:nth-child(n+2):nth-child(-n+56){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -136,7 +136,8 @@ th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
 th:nth-child(38),td:nth-child(38),
 th:nth-child(44),td:nth-child(44),
- th:nth-child(50),td:nth-child(50){
+th:nth-child(50),td:nth-child(50),
+th:nth-child(56),td:nth-child(56){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -315,7 +316,7 @@ function createFuturesTickerStream(){
 function createFuturesTradeStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
  const boundaries=[18.27528873,11.29498686,6.980832421,4.314482337,2.666552742,1.648054847,1.018575307];
- // Семь накопительных окон для частоты сделок; шесть промежутков ниже — для чистого объёма.
+ // Шесть непересекающихся временных окон: каждую сделку учитываем ровно один раз.
  const frequencyWindows=boundaries.map(minutes=>minutes*60000);
  const windows=boundaries.slice(0,6).map((upper,i)=>({start:upper*60000,end:boundaries[i+1]*60000,duration:(upper-boundaries[i+1])*60000}));
  const maxWindow=boundaries[0]*60000,streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
@@ -350,8 +351,7 @@ function createFuturesTradeStream(rows){
     if(start<startedAt){net.push(null);continue;}
     let buys=0,sells=0;
     for(const trade of events){if(trade.time<start||trade.time>=end)continue;if(trade.buy)buys+=trade.quote;else sells+=trade.quote;}
-    const total=buys+sells;
-    net.push(total>0?(buys-sells)/total*100:0);
+    net.push(buys-sells);
    }
    // Семь частот (сделок/с) за накопительные окна, затем шесть относительных изменений.
    const cumulativeFrequencies=frequencyWindows.map(duration=>{
@@ -564,6 +564,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
    ready++;
    const values=fullBookGroupChanges(snapshotArrays(book));
    book.row[isSpot?'spotOrderBookChanges':'orderBookChanges']=values;
+   if(!isSpot)book.row.orderBookNetChanges=fullBookNetBands(snapshotArrays(book));
   }
   return ready;
  }
@@ -678,6 +679,26 @@ function fullBookGroupChanges(book){
   return Number.isFinite(v)&&v>0&&Number.isFinite(next)&&next>0?(next-v)/v*100:null;
  });
 }
+// Шесть непересекающихся полос глубины между семью границами стакана.
+// Для каждой полосы: сумма Bid(price × qty) минус сумма Ask(price × qty), в USDT.
+function fullBookNetBands(book){
+ const levels=[61,99,160,259,419,678,1000];
+ const bids=book&&Array.isArray(book.bids)?book.bids:[];
+ const asks=book&&Array.isArray(book.asks)?book.asks:[];
+ if(bids.length<1000||asks.length<1000)return Array(6).fill(null);
+ let bidTotal=0,askTotal=0,index=0,previousNet=0;
+ const cumulative=[];
+ for(const n of levels){
+  while(index<n){
+   const bp=Number(bids[index]&&bids[index][0]),bq=Number(bids[index]&&bids[index][1]);
+   const ap=Number(asks[index]&&asks[index][0]),aq=Number(asks[index]&&asks[index][1]);
+   if(!Number.isFinite(bp)||bp<=0||!Number.isFinite(bq)||bq<0||!Number.isFinite(ap)||ap<=0||!Number.isFinite(aq)||aq<0)return Array(6).fill(null);
+   bidTotal+=bp*bq;askTotal+=ap*aq;index++;
+  }
+  cumulative.push(bidTotal-askTotal);
+ }
+ return cumulative.slice(1).map(net=>{const band=net-previousNet;previousNet=net;return band;});
+}
 function average(candles,minutes,field){
  const end=candles[candles.length-1].end,start=end-minutes*60000;let covered=0,sum=0;
  for(const c of candles){const overlap=Math.max(0,Math.min(c.end,end)-Math.max(c.start,start));if(overlap){covered+=overlap;sum+=c[field]*overlap}}
@@ -785,7 +806,7 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null],tradeNetChanges:Array(6).fill(null),tradeFrequency:Array(6).fill(null),tradePriceChanges:Array(6).fill(null),_tradeEvents:[]
+   orderBookChanges:[null,null,null,null,null,null],orderBookNetChanges:Array(6).fill(null),tradeNetChanges:Array(6).fill(null),tradeFrequency:Array(6).fill(null),tradePriceChanges:Array(6).fill(null),_tradeEvents:[]
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
@@ -835,7 +856,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.tradeNetChanges||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null)),...(x.tradePriceChanges||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.orderBookNetChanges||Array(6).fill(null)),...(x.tradeNetChanges||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null)),...(x.tradePriceChanges||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -913,7 +934,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистый объём сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Средняя цена сделок % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...['62–99','100–160','161–259','260–419','420–678','679–1000'].map(x=>'Стакан Δ USDT '+x),...Array.from({length:6},(_,i)=>'Чистая разница сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Средняя цена сделок % '+(i+1))];
 
  const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
