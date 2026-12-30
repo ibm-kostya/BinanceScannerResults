@@ -394,7 +394,7 @@ function createFuturesTradeStream(rows){
   }return ready;
  }
  async function start(){if(!rows.length)return 0;startedAt=Date.now();await new Promise((resolve,reject)=>{
-  let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
+  let settled=false;socket=new WebSocket('wss://fstream.binance.com/public/stream?streams='+streams);
   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
   socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
