@@ -152,8 +152,13 @@ tr:hover td{
 }
 
 @media (max-width: 700px){
- body{padding:8px}
- .tablewrap{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;max-height:none;border:0}
+ body{padding:8px;overflow-x:auto}
+ /* Не даём обёртке перехватывать sticky: первые два столбца
+    должны оставаться у левого края экрана при прокрутке всей страницы. */
+ .tablewrap{width:1390px;max-width:none;overflow-x:clip!important;overflow-y:visible;max-height:none;border:0}
+ #tbl th:first-child,#tbl td:first-child{position:sticky!important;left:0!important;z-index:60!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){position:sticky!important;left:90px!important;z-index:59!important}
+ #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important}
 }
 
 
