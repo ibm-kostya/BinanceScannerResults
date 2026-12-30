@@ -55,7 +55,7 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2326px;
+ width:3886px;
  min-width:100%;
  table-layout:fixed;
 }
@@ -104,8 +104,8 @@ th:first-child,td:first-child{
 }
 
 /* Все числовые столбцы, включая стаканы, имеют одинаковую ширину */
-th:nth-child(n+2):nth-child(-n+44),
-td:nth-child(n+2):nth-child(-n+44){
+th:nth-child(n+2):nth-child(-n+74),
+td:nth-child(n+2):nth-child(-n+74){
  width:52px;
  min-width:52px;
  max-width:52px;
@@ -355,17 +355,18 @@ function createFuturesTradeStream(rows){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}const t=msg.data||msg;
   if(!t||!trades.has(t.s))return;const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
   if(!(price>0)||!(qty>0)||!Number.isFinite(time))return;
-  const list=trades.get(t.s);list.push({time,notional:price*qty,buy:t.m===false});
+  const list=trades.get(t.s);list.push({time,price,qty,notional:price*qty,buy:t.m===false});
   const cutoff=Date.now()-START-6*STEP-5000;while(list.length&&list[0].time<cutoff)list.shift();
  }
  function compute(){
   const now=Date.now();let ready=0;
-  for(const row of rows){const list=trades.get(row.symbol)||[],net=[],frequency=[];
+  for(const row of rows){const list=trades.get(row.symbol)||[],buyUSDT=[],sellUSDT=[],avgPrice=[],frequency=[];
    for(let i=0;i<6;i++){const end=now-(START+i*STEP),start=end-STEP;let buy=0,sell=0,count=0;
-    if(!startedAt||start<startedAt){net.push(null);frequency.push(null);continue;}
-    for(const t of list){if(t.time<start||t.time>=end)continue;count++;if(t.buy)buy+=t.notional;else sell+=t.notional;}
-    const total=buy+sell;net.push(total>0?(buy-sell)/total*100:null);frequency.push(count/(STEP/1000));
-   }row.netTradeVolumePct=net;row.tradeFrequency=frequency;if(list.length)ready++;
+    if(!startedAt||start<startedAt){buyUSDT.push(null);sellUSDT.push(null);avgPrice.push(null);frequency.push(null);continue;}
+    let qtySum=0,quoteSum=0;
+    for(const t of list){if(t.time<start||t.time>=end)continue;count++;qtySum+=t.qty;quoteSum+=t.notional;if(t.buy)buy+=t.notional;else sell+=t.notional;}
+    buyUSDT.push(buy);sellUSDT.push(sell);avgPrice.push(qtySum>0?quoteSum/qtySum:null);frequency.push(count/(STEP/1000));
+   }row.tradeBuyUSDT=buyUSDT;row.tradeSellUSDT=sellUSDT;row.avgTradePrice=avgPrice;row.tradeFrequency=frequency;if(list.length)ready++;
   }return ready;
  }
  async function start(){if(!rows.length)return 0;startedAt=Date.now();await new Promise((resolve,reject)=>{
@@ -520,8 +521,10 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
   for(const book of books.values()){
    if(!book.ready)continue;
    ready++;
-   const values=fullBookGroupChanges(snapshotArrays(book));
-   book.row[isSpot?'spotOrderBookChanges':'orderBookChanges']=values;
+   const snapshot=snapshotArrays(book);
+   const values=fullBookGroupChanges(snapshot);
+   book.row.orderBookChanges=values;
+   if(!isSpot){const notionals=fullBookGroupNotionals(snapshot);book.row.bookBidUSDT=notionals.bid;book.row.bookAskUSDT=notionals.ask;}
   }
   return ready;
  }
@@ -628,6 +631,18 @@ function fullBookGroupMeans(book){
   }
   return priceSum/(2*n);
  });
+}
+function fullBookGroupNotionals(book){
+ const levels=[61,99,160,259,419,678,1000],bids=book&&book.bids||[],asks=book&&book.asks||[];
+ const bid=[],ask=[];let previous=61;
+ for(const end of levels.slice(1)){
+  if(bids.length<end||asks.length<end){bid.push(null);ask.push(null);previous=end;continue;}
+  let b=0,a=0,valid=true;
+  for(let i=previous;i<end;i++){
+   const bp=Number(bids[i]&&bids[i][0]),bq=Number(bids[i]&&bids[i][1]),ap=Number(asks[i]&&asks[i][0]),aq=Number(asks[i]&&asks[i][1]);
+   if(!(bp>0)||!(bq>=0)||!(ap>0)||!(aq>=0)){valid=false;break;}b+=bp*bq;a+=ap*aq;
+  }bid.push(valid?b:null);ask.push(valid?a:null);previous=end;
+ }return {bid,ask};
 }
 function fullBookGroupChanges(book){
  const means=fullBookGroupMeans(book);
@@ -791,7 +806,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.netTradeVolumePct||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.bookBidUSDT||Array(6).fill(null)),...(x.bookAskUSDT||Array(6).fill(null)),...(x.avgTradePrice||Array(6).fill(null)),...(x.tradeBuyUSDT||Array(6).fill(null)),...(x.tradeSellUSDT||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -869,9 +884,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистый объём сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок/с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Средняя цена стакана % '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки стакана USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Продажи стакана USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Средняя цена сделок '+(i+1)),...Array.from({length:6},(_,i)=>'Покупки сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Продажи сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок/с '+(i+1))];
 
- const scales=Array.from({length:43},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:73},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const priceScale=Math.max(0,...visible.flatMap(x=>vals(x).slice(1,13).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.abs(Number(v)))));
