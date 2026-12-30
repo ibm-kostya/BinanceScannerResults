@@ -82,12 +82,11 @@ td{
  border-right:1px solid rgba(8,12,17,.75);
 }
 
-/* Закреплена только строка заголовков сверху */
+/* Заголовки таблицы не закрепляются при прокрутке */
 th{
- position:sticky;
- top:0;
+ position:static;
  background:#202832;
- z-index:5;
+ z-index:auto;
  color:#fff;
 }
 th[data-sort-col]{
