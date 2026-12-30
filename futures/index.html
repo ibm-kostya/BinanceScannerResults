@@ -100,36 +100,37 @@ th[data-sort-col]:active{background:#38516a}
 th[data-sort-col]:hover{background:#34495d}
 
 
-/* Первые два столбца остаются видимыми при горизонтальной прокрутке */
-th:first-child,td:first-child{
- position:sticky;
- left:0;
- width:90px;
- min-width:90px;
- max-width:90px;
- text-align:left;
- z-index:7;
+/* Отдельная закреплённая левая шторка из двух столбцов */
+.tablewrap{
+ position:relative;
+ isolation:isolate;
 }
-th:nth-child(2),td:nth-child(2){
- position:sticky;
- left:90px;
- z-index:6;
-}
-thead th:first-child,thead th:nth-child(2){z-index:12;}
-
-/* Непрозрачные закреплённые ячейки, чтобы прокручиваемые столбцы не просвечивали */
-th:first-child,td:first-child{
+#tbl th:first-child,#tbl td:first-child{
+ position:-webkit-sticky!important;
+ position:sticky!important;
  left:0!important;
- background:#202832!important;
- background-clip:padding-box;
- z-index:10;
+ width:90px!important;
+ min-width:90px!important;
+ max-width:90px!important;
+ background-color:#202832!important;
+ z-index:30!important;
+ box-shadow:5px 0 7px -5px rgba(0,0,0,.95);
 }
-th:nth-child(2),td:nth-child(2){
+#tbl th:nth-child(2),#tbl td:nth-child(2){
+ position:-webkit-sticky!important;
+ position:sticky!important;
  left:90px!important;
- background-clip:padding-box;
- z-index:9;
+ width:52px!important;
+ min-width:52px!important;
+ max-width:52px!important;
+ z-index:29!important;
+ background-clip:padding-box!important;
+ box-shadow:5px 0 7px -5px rgba(0,0,0,.95);
 }
-thead th:first-child,thead th:nth-child(2){z-index:15;}
+#tbl thead th:first-child,#tbl thead th:nth-child(2){
+ z-index:40!important;
+ background-color:#293746!important;
+}
 
 /* Все числовые столбцы сохраняют прежнюю ширину 52px */
 
