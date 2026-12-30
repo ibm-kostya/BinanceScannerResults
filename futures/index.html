@@ -450,8 +450,8 @@ function createFuturesTradeStream(rows){
    if(!Array.isArray(row._accumulatedTradeFrequency))row._accumulatedTradeFrequency=Array(12).fill(null);
    // Каждая запись — фактическое число сделок в секунду за отдельное,
    // неперекрывающееся окно. Значения не вычитаются и не суммируются.
-   while(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
-    const windowEnd=row._frequencyNextAccumulationAt;
+   if(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
+   const windowEnd=row._frequencyNextAccumulationAt;
     const windowStart=windowEnd-stepMs;
     let count=0;
     for(const trade of list){
@@ -465,6 +465,7 @@ function createFuturesTradeStream(rows){
     row._currentTradeFrequency=actualFrequency;
     row._frequencyNextAccumulationAt+=stepMs;
    }
+    if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
    row.tradeFrequency=row._accumulatedTradeFrequency.slice();
    if((perSymbol.get(row.symbol)||0)>0)ready++;
   }
