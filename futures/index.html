@@ -781,31 +781,53 @@ function render(rows,preserveScroll=false,applyManualSort=false){
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
   });
-  // Центрированная ручная сортировка: сильнейший плюс — в строке 50,
-  // сильнейший минус — в строке 51; дальше значения расходятся от центра.
+  // Центрированная сортировка цены с подтверждением соответствующим объёмом.
   if(manualSortColumn>0){
    const valueFor=row=>manualSortColumn===1?row.change24h:vals(row)[manualSortColumn-1];
-   const positive=[],negative=[],neutral=[];
+   const isPriceColumn=manualSortColumn>=2&&manualSortColumn<=13;
+   const volumeFor=row=>isPriceColumn?(row.volumeChanges||[])[11-(manualSortColumn-2)]:null;
+   const positive=[],negative=[],discordantPositive=[],discordantNegative=[],neutral=[];
    for(const row of rows){
-    const value=valueFor(row);
-    if(value===null||value===undefined||value===''||!Number.isFinite(Number(value))||Number(value)===0)neutral.push(row);
-    else if(Number(value)>0)positive.push(row);
+    const price=Number(valueFor(row));
+    const validPrice=valueFor(row)!==null&&valueFor(row)!==undefined&&valueFor(row)!==''&&Number.isFinite(price);
+    if(!validPrice||price===0){neutral.push(row);continue;}
+    if(isPriceColumn){
+     const rawVolume=volumeFor(row),volume=Number(rawVolume);
+     const validVolume=rawVolume!==null&&rawVolume!==undefined&&rawVolume!==''&&Number.isFinite(volume)&&volume!==0;
+     if(price>0){
+      if(validVolume&&volume>0)positive.push(row);
+      else discordantPositive.push(row);
+     }else{
+      if(validVolume&&volume<0)negative.push(row);
+      else discordantNegative.push(row);
+     }
+    }else if(price>0)positive.push(row);
     else negative.push(row);
    }
    positive.sort((a,b)=>Number(valueFor(b))-Number(valueFor(a)));
    negative.sort((a,b)=>Number(valueFor(a))-Number(valueFor(b)));
+   discordantPositive.sort((a,b)=>Math.abs(Number(valueFor(b)))-Math.abs(Number(valueFor(a))));
+   discordantNegative.sort((a,b)=>Math.abs(Number(valueFor(b)))-Math.abs(Number(valueFor(a))));
    const centered=Array(rows.length).fill(null);
-   // Положительные занимают верхнюю половину, начиная с 50-й строки.
+   // Согласованные плюсы и минусы располагаются ближе всего к центру.
    for(let i=0;i<Math.min(positive.length,50);i++)centered[49-i]=positive[i];
-   // Отрицательные занимают нижнюю половину, начиная с 51-й строки.
    for(let i=0;i<Math.min(negative.length,50);i++)centered[50+i]=negative[i];
-   // Если одна сторона переполнена, её остаток уходит к дальнему краю
-   // свободной половины, не вытесняя самые сильные значения у центра.
    let extraPositive=positive.slice(50),extraNegative=negative.slice(50);
-   for(let i=99;i>=50&&extraPositive.length;i--)if(centered[i]===null)centered[i]=extraPositive.shift();
-   for(let i=0;i<50&&extraNegative.length;i++)if(centered[i]===null)centered[i]=extraNegative.shift();
-   let rest=neutral.concat(extraPositive,extraNegative);
-   for(let i=0;i<centered.length;i++)if(centered[i]===null)centered[i]=rest.shift();
+   // Несогласованные положительные цены уходят к верхнему краю,
+   // несогласованные отрицательные цены — к нижнему краю.
+   let dp=0,dn=99;
+   for(const row of discordantPositive){
+    while(dp<50&&centered[dp]!==null)dp++;
+    if(dp<50)centered[dp++]=row;else extraPositive.push(row);
+   }
+   for(const row of discordantNegative){
+    while(dn>=50&&centered[dn]!==null)dn--;
+    if(dn>=50)centered[dn--]=row;else extraNegative.push(row);
+   }
+   // Остатки согласованных групп и нейтральные/неполные данные сохраняются.
+   const rest=extraPositive.concat(extraNegative,neutral);
+   for(let i=0;i<centered.length&&rest.length;i++)if(centered[i]===null)centered[i]=rest.shift();
+   for(let i=centered.length-1;i>=0&&rest.length;i--)if(centered[i]===null)centered[i]=rest.shift();
    rows=centered.filter(Boolean);
   }
   manualOrderSymbols=rows.map(row=>row.symbol);
