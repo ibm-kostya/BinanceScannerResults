@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head>
-<!-- Republish Futures dashboard after shared Pages preservation fix --><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=yes">
+<!-- Republish Futures dashboard after shared Pages preservation fix --><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.1, maximum-scale=10, user-scalable=yes">
 <title>Система Ниппель — Binance Futures</title>
 <style>
 :root{
@@ -12,6 +12,7 @@
 
 *{box-sizing:border-box}
 
+html{scrollbar-width:none}html::-webkit-scrollbar:vertical{width:0;display:none}
 body{
  margin:0;
  padding:18px;
@@ -150,14 +151,28 @@ tr:hover td{
  color:#c3ccd5;
 }
 
-@media (max-width: 700px){
- body{padding:8px}
- .tablewrap{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;max-height:none;border:0}
+@media (max-width:700px){
+ body{padding:4px;overflow-x:hidden;width:100%;min-height:100vh}
+ h1{font-size:16px;margin-bottom:6px}
+ .meta{font-size:10px;margin-bottom:8px}
+ .stats{gap:4px;margin:6px 0 8px}
+ .stat{padding:5px 6px;font-size:10px}
+ #refresh{padding:7px 9px!important;font-size:11px!important}
+ #refreshhint{font-size:9px!important}
+ .tablewrap{width:100%;max-width:100%;margin:0;overflow:hidden!important;position:relative;isolation:isolate}
+ #tbl{width:100%!important;min-width:100%!important;max-width:100%!important;table-layout:fixed}
+ #tbl th,#tbl td{padding:2px 0!important;font-size:6px!important;line-height:1.15;letter-spacing:-.45px!important;overflow:hidden;text-overflow:clip}
+ #tbl th:first-child,#tbl td:first-child{width:12%!important;min-width:12%!important;max-width:12%!important;left:0!important;z-index:60!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){width:8%!important;min-width:8%!important;max-width:8%!important;left:12%!important;z-index:59!important}
+ #tbl th:nth-child(n+3),#tbl td:nth-child(n+3){width:3.333333%!important;min-width:0!important;max-width:3.333333%!important}
+ #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important}
+ #tbl td{text-shadow:none!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){border-right:2px solid #fff!important}
 }
 
 
+
 /* Белые разделители основных блоков */
-th:nth-child(1),td:nth-child(1),
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
@@ -167,6 +182,7 @@ th:nth-child(56),td:nth-child(56){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
+
 </style></head><body>
 <h1>Система Ниппель</h1>
 <div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
@@ -946,6 +962,21 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 
+function fitWholeTableOnPhone(){
+ const wrap=$('tablewrap'),table=$('tbl');
+ if(!wrap||!table)return;
+ if(window.innerWidth<=700){
+  wrap.style.width='100%';wrap.style.maxWidth='100%';
+  wrap.style.overflowX='hidden';wrap.style.overflowY='visible';
+  table.style.width='100%';table.style.minWidth='100%';table.style.maxWidth='100%';
+ }else{
+  wrap.style.width='';wrap.style.maxWidth='';
+  wrap.style.overflowX='auto';wrap.style.overflowY='visible';
+  table.style.width='1390px';table.style.minWidth='1390px';table.style.maxWidth='1390px';
+ }
+}
+window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
+window.addEventListener('orientationchange',()=>setTimeout(fitWholeTableOnPhone,150),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse()];
@@ -1018,8 +1049,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  const colorForPrice=(v)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const a=Math.abs(n),amount=.96*Math.pow(clamp(a/(priceScale||1),0,1),.65),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const fmtCell=(v,j)=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2);
  let out='<thead><tr>'+labels.map((x,i)=>'<th data-sort-col="'+i+'" role="button" aria-label="Сортировать по '+x+'" title="Нажмите для сортировки по '+x+'">'+x+'</th>').join('')+'</tr></thead><tbody>';
-  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
+  visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+' !important;color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
+ requestAnimationFrame(fitWholeTableOnPhone);
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
 // Ручная сортировка по нажатию на заголовок любого столбца.
