@@ -309,11 +309,13 @@ function createFuturesTickerStream(){
  function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {start,compute,close};
 }
-// Поток реальных сделок Futures: шесть последовательных интервалов
-// одинаковой длины, чистый объём и число сделок в секунду.
+// Поток реальных сделок Futures: шесть временных окон по заданным границам.
+// Порядок столбцов: от самого длинного/старого окна к самому короткому/свежему.
 function createFuturesTradeStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
- const duration=PRICE_WINDOW_STEP*60000,streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ const boundaries=[18.27528873,11.29498686,6.980832421,4.314482337,2.666552742,1.648054847,1.018575307];
+ const windows=boundaries.slice(0,6).map((upper,i)=>({start:upper*60000,end:boundaries[i+1]*60000,duration:(upper-boundaries[i+1])*60000}));
+ const maxWindow=boundaries[0]*60000,streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
  let socket=null,closed=false,startedAt=0;
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
@@ -336,16 +338,18 @@ function createFuturesTradeStream(rows){
   return rows.length;
  }
  function compute(){
-  const now=Date.now(),cutoff=now-6*duration;let ready=0;
+  const now=Date.now(),cutoff=now-maxWindow;let ready=0;
   for(const row of rows){
    const events=row._tradeEvents||[];while(events.length&&events[0].time<cutoff)events.shift();
    const net=[],frequency=[];
-   for(let i=0;i<6;i++){
-    const end=now-(5-i)*duration,start=end-duration;
+   for(const window of windows){
+    const start=now-window.start,end=now-window.end;
     if(start<startedAt){net.push(null);frequency.push(null);continue;}
     let buys=0,sells=0,count=0;
     for(const trade of events){if(trade.time<start||trade.time>=end)continue;count++;if(trade.buy)buys+=trade.quote;else sells+=trade.quote;}
-    const total=buys+sells;net.push(total>0?(buys-sells)/total*100:0);frequency.push(count/(duration/1000));
+    const total=buys+sells;
+    net.push(total>0?(buys-sells)/total*100:0);
+    frequency.push(count/(window.duration/1000));
    }
    row.tradeNetChanges=net;row.tradeFrequency=frequency;
    if(net.some(v=>v!==null)||frequency.some(v=>v!==null))ready++;
