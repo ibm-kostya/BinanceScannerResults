@@ -951,51 +951,32 @@ function render(rows,preserveScroll=false,applyManualSort=false){
    const diff=Number(av)-Number(bv);
    return diff===0?0:diff*manualSortDirection;
   });
-  // Центрированная сортировка цены с подтверждением соответствующим объёмом.
-  if(manualSortColumn>0){
+  // Частота сделок всегда неотрицательна: сортируем её просто по величине.
+  // Для 24ч % и цены сохраняем сопоставление сильных плюсов и минусов вокруг центра.
+  const isFrequencyColumn=manualSortColumn>=14&&manualSortColumn<=25;
+  if(isFrequencyColumn){
+   const valueFor=row=>vals(row)[manualSortColumn-1];
+   rows.sort((a,b)=>{
+    const av=valueFor(a),bv=valueFor(b);
+    const an=av===null||av===undefined||av===''||!Number.isFinite(Number(av));
+    const bn=bv===null||bv===undefined||bv===''||!Number.isFinite(Number(bv));
+    if(an||bn)return an===bn?0:(an?1:-1);
+    return (Number(av)-Number(bv))*manualSortDirection;
+   });
+  }else{
    const valueFor=row=>manualSortColumn===1?row.change24h:vals(row)[manualSortColumn-1];
-   const isPriceColumn=manualSortColumn>=2&&manualSortColumn<=13;
-   const volumeFor=row=>isPriceColumn?(row.volumeChanges||[])[manualSortColumn-2]:null;
-   const positive=[],negative=[],discordantPositive=[],discordantNegative=[],neutral=[];
+   const positive=[],negative=[],neutral=[];
    for(const row of rows){
-    const price=Number(valueFor(row));
-    const validPrice=valueFor(row)!==null&&valueFor(row)!==undefined&&valueFor(row)!==''&&Number.isFinite(price);
-    if(!validPrice||price===0){neutral.push(row);continue;}
-    if(isPriceColumn){
-     const rawVolume=volumeFor(row),volume=Number(rawVolume);
-     const validVolume=rawVolume!==null&&rawVolume!==undefined&&rawVolume!==''&&Number.isFinite(volume)&&volume!==0;
-     if(price>0){
-      if(validVolume&&volume>0)positive.push(row);
-      else discordantPositive.push(row);
-     }else{
-      if(validVolume&&volume<0)negative.push(row);
-      else discordantNegative.push(row);
-     }
-    }else if(price>0)positive.push(row);
-    else negative.push(row);
+    const raw=valueFor(row),value=Number(raw);
+    if(raw===null||raw===undefined||raw===''||!Number.isFinite(value)||value===0){neutral.push(row);continue;}
+    if(value>0)positive.push(row);else negative.push(row);
    }
    positive.sort((a,b)=>Number(valueFor(b))-Number(valueFor(a)));
    negative.sort((a,b)=>Number(valueFor(a))-Number(valueFor(b)));
-   discordantPositive.sort((a,b)=>Math.abs(Number(valueFor(b)))-Math.abs(Number(valueFor(a))));
-   discordantNegative.sort((a,b)=>Math.abs(Number(valueFor(b)))-Math.abs(Number(valueFor(a))));
    const centered=Array(rows.length).fill(null);
-   // Согласованные плюсы и минусы располагаются ближе всего к центру.
    for(let i=0;i<Math.min(positive.length,50);i++)centered[49-i]=positive[i];
    for(let i=0;i<Math.min(negative.length,50);i++)centered[50+i]=negative[i];
-   let extraPositive=positive.slice(50),extraNegative=negative.slice(50);
-   // Несогласованные положительные цены уходят к верхнему краю,
-   // несогласованные отрицательные цены — к нижнему краю.
-   let dp=0,dn=99;
-   for(const row of discordantPositive){
-    while(dp<50&&centered[dp]!==null)dp++;
-    if(dp<50)centered[dp++]=row;else extraPositive.push(row);
-   }
-   for(const row of discordantNegative){
-    while(dn>=50&&centered[dn]!==null)dn--;
-    if(dn>=50)centered[dn--]=row;else extraNegative.push(row);
-   }
-   // Остатки согласованных групп и нейтральные/неполные данные сохраняются.
-   const rest=extraPositive.concat(extraNegative,neutral);
+   const rest=positive.slice(50).concat(negative.slice(50),neutral);
    for(let i=0;i<centered.length&&rest.length;i++)if(centered[i]===null)centered[i]=rest.shift();
    for(let i=centered.length-1;i>=0&&rest.length;i--)if(centered[i]===null)centered[i]=rest.shift();
    rows=centered.filter(Boolean);
