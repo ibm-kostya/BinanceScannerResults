@@ -349,7 +349,7 @@ function createFuturesMarkPriceStream(){
 // Реальные сделки Futures из @trade: шесть согласованных временных окон.
 // m=false — агрессивная покупка, m=true — агрессивная продажа; выводится покупка минус продажа.
 function createFuturesTradeStream(rows){
- const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ const streams=rows.map(row=>row.symbol.toLowerCase()+'@aggTrade').join('/');
  // Шесть независимых скользящих окон разной длительности.
  // Каждое начинает показываться только после набора полной длительности;
  // затем постоянно передаёт собственный результат за свой интервал.
@@ -419,7 +419,7 @@ function createFuturesTradeStream(rows){
  async function start(){
   if(!rows.length)return 0;startedAt=Date.now();diag.state='подключение';diag.error='';diag.closeCode=null;diag.closeReason='';
   await new Promise((resolve,reject)=>{
-   let settled=false;socket=new WebSocket('wss://fstream.binance.com/public/stream?streams='+streams);
+   let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
    const timeout=setTimeout(()=>{if(!settled){settled=true;diag.state='тайм-аут подключения';diag.error='WebSocket не открылся за 15 секунд';reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
    socket.onopen=()=>{diag.state='соединение открыто';if(!settled){settled=true;clearTimeout(timeout);resolve();}};
    socket.onerror=()=>{diag.state='ошибка WebSocket';diag.error='Событие WebSocket error';if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
