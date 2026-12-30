@@ -371,7 +371,7 @@ function createFuturesTradeStream(rows){
    const list=trades.get(row.symbol)||[],netUSDT=[],netPct=[],avgPrice=[],frequency=[];
    for(let i=0;i<WINDOWS.length;i++){
     const [olderMinutes,newerMinutes]=WINDOWS[i];
-    const start=now-olderMinutes*60000,end=now-newerMinutes*60000;
+    const start=now-newerMinutes*60000,end=now-olderMinutes*60000;
     let buy=0,sell=0,qtySum=0,quoteSum=0,count=0;
     if(!startedAt||start<startedAt){netUSDT.push(null);netPct.push(null);avgPrice.push(null);frequency.push(null);continue;}
     for(const t of list){
