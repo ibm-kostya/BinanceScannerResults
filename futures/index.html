@@ -151,6 +151,7 @@ th:nth-child(62),td:nth-child(62){
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
 <div id="bookGroups" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
 <div id="bookErrors" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #b7791f;border-radius:7px;background:#302719;color:#ffe3ad;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
+<div id="tradeDiagnostics" role="status" aria-live="polite" style="display:none;margin:8px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></div>
 <script>
 (()=> {
 'use strict';
@@ -350,23 +351,27 @@ function createFuturesMarkPriceStream(){
 function createFuturesTradeStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
  const WINDOWS=[
-  [1.018575307,1.648054847],
-  [1.648054847,2.666552742],
-  [2.666552742,4.314482337],
-  [4.314482337,6.980832421],
-  [6.980832421,11.29498686],
-  [11.29498686,18.27528873]
+  [1.018575307,1.648054847],[1.648054847,2.666552742],
+  [2.666552742,4.314482337],[4.314482337,6.980832421],
+  [6.980832421,11.29498686],[11.29498686,18.27528873]
  ];
- const trades=new Map(rows.map(row=>[row.symbol,[]]));let socket=null,closed=false,startedAt=0;
+ const trades=new Map(rows.map(row=>[row.symbol,[]]));
+ const perSymbol=new Map(rows.map(row=>[row.symbol,0]));
+ const diag={state:'не запущен',frames:0,valid:0,invalid:0,unknown:0,lastMessageAt:0,lastTradeAt:0,error:'',closeCode:null,closeReason:'',windowEvents:Array(6).fill(0)};
+ let socket=null,closed=false,startedAt=0;
  function onMessage(event){
-  let msg;try{msg=JSON.parse(event.data)}catch(_){return;}const t=msg.data||msg;
-  if(!t||!trades.has(t.s))return;const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
-  if(!(price>0)||!(qty>0)||!Number.isFinite(time))return;
+  diag.frames++;diag.lastMessageAt=Date.now();
+  let msg;try{msg=JSON.parse(event.data)}catch(e){diag.invalid++;diag.error='Не удалось разобрать JSON: '+String(e&&e.message||e);return;}
+  const t=msg.data||msg;
+  if(!t||!t.s||!trades.has(t.s)){diag.unknown++;return;}
+  const price=Number(t.p),qty=Number(t.q),time=Number(t.T);
+  if(!(price>0)||!(qty>0)||!Number.isFinite(time)||typeof t.m!=='boolean'){diag.invalid++;diag.error='Получено сообщение с неожиданными полями сделки';return;}
   const list=trades.get(t.s);list.push({time,price,qty,notional:price*qty,buy:t.m===false});
+  perSymbol.set(t.s,(perSymbol.get(t.s)||0)+1);diag.valid++;diag.lastTradeAt=Date.now();diag.error='';
   const cutoff=Date.now()-18.27528873*60000-5000;while(list.length&&list[0].time<cutoff)list.shift();
  }
  function compute(){
-  const now=Date.now();let ready=0;
+  const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);
   for(const row of rows){
    const list=trades.get(row.symbol)||[],netUSDT=[],netPct=[],avgPrice=[],frequency=[];
    for(let i=0;i<WINDOWS.length;i++){
@@ -380,8 +385,9 @@ function createFuturesTradeStream(rows){
      count++;qtySum+=t.qty;quoteSum+=t.notional;
      if(t.buy)buy+=t.notional;else sell+=t.notional;
     }
+    diag.windowEvents[i]+=count;
     const total=buy+sell,net=buy-sell,windowSeconds=(end-start)/1000;
-    netUSDT.push(net);netPct.push(total>0?net/total*100:null);
+    netUSDT.push(count?net:null);netPct.push(total>0?net/total*100:null);
     avgPrice.push(qtySum>0?quoteSum/qtySum:null);
     frequency.push(windowSeconds>0?count/windowSeconds:null);
    }
@@ -392,19 +398,46 @@ function createFuturesTradeStream(rows){
    row.netTradeUSDT=netUSDT;row.netTradePct=netPct;
    row.avgTradePriceChange=priceChange;row.tradeFrequency=frequency;
    if(list.length)ready++;
-  }return ready;
+  }
+  diag.state=socket&&socket.readyState===WebSocket.OPEN?'соединение открыто':'соединение не открыто';
+  return ready;
  }
- async function start(){if(!rows.length)return 0;startedAt=Date.now();await new Promise((resolve,reject)=>{
-  let settled=false;socket=new WebSocket('wss://fstream.binance.com/public/stream?streams='+streams);
-  const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
-  socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
-  socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
-  socket.onmessage=onMessage;socket.onclose=()=>{if(!closed)for(const row of rows)row._tradesDisconnected=true;};
- });return compute();}
- function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
- return {start,compute,close};
+ function getDiagnostics(){
+  const age=x=>x?Math.max(0,Math.round((Date.now()-x)/1000))+' с назад':'ещё не было';
+  const zero=rows.filter(r=>(perSymbol.get(r.symbol)||0)===0).length;
+  return [
+   'ДИАГНОСТИКА СДЕЛОК FUTURES · '+diag.state,
+   'Сообщений WebSocket: '+diag.frames+' · распознано сделок: '+diag.valid+' · некорректных: '+diag.invalid+' · неизвестных символов: '+diag.unknown,
+   'Монет с поступившими сделками: '+(rows.length-zero)+'/'+rows.length+' · без сделок: '+zero,
+   'Последнее сообщение: '+age(diag.lastMessageAt)+' · последняя сделка: '+age(diag.lastTradeAt),
+   'Сделок в 6 окнах (от ближнего к дальнему): '+diag.windowEvents.join(' / '),
+   'WebSocket: '+(socket?['CONNECTING','OPEN','CLOSING','CLOSED'][socket.readyState]||socket.readyState:'не создан')+
+    (diag.closeCode!==null?' · код закрытия '+diag.closeCode+' · '+diag.closeReason:''),
+   diag.error?'Последняя ошибка: '+diag.error:'',
+  ].filter(Boolean).join('\n');
+ }
+ async function start(){
+  if(!rows.length)return 0;startedAt=Date.now();diag.state='подключение';diag.error='';diag.closeCode=null;diag.closeReason='';
+  await new Promise((resolve,reject)=>{
+   let settled=false;socket=new WebSocket('wss://fstream.binance.com/public/stream?streams='+streams);
+   const timeout=setTimeout(()=>{if(!settled){settled=true;diag.state='тайм-аут подключения';diag.error='WebSocket не открылся за 15 секунд';reject(new Error('Futures trades WebSocket connection timeout'));}},15000);
+   socket.onopen=()=>{diag.state='соединение открыто';if(!settled){settled=true;clearTimeout(timeout);resolve();}};
+   socket.onerror=()=>{diag.state='ошибка WebSocket';diag.error='Событие WebSocket error';if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
+   socket.onmessage=onMessage;
+   socket.onclose=e=>{diag.state='соединение закрыто';diag.closeCode=e.code;diag.closeReason=e.reason||'причина не передана';if(!closed)for(const row of rows)row._tradesDisconnected=true;if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket closed before opening · '+e.code+' '+e.reason));}};
+  });
+  return compute();
+ }
+ function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}diag.state='остановлено';}
+ return {start,compute,close,getDiagnostics};
 }
 let liveBookTimer=null;
+function renderTradeDiagnostics(){
+ const panel=$('tradeDiagnostics');if(!panel)return;
+ const manager=activeTradeManager;
+ if(!manager||!manager.getDiagnostics){panel.style.display='none';panel.textContent='';return;}
+ panel.style.display='block';panel.textContent=manager.getDiagnostics();
+}
 function renderBookErrors(){
  const panel=$('bookErrors');if(!panel)return;
  const items=[];
