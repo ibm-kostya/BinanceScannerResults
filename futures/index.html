@@ -957,8 +957,8 @@ function syncFrozenColumns(){
   const x=wrap.scrollLeft||0;
   table.querySelectorAll('tr').forEach(row=>{
     const first=row.children[0],second=row.children[1];
-    if(first){first.style.transform='translate3d('+x+'px,0,0)';first.style.position='relative';first.style.zIndex=row.parentElement.tagName==='THEAD'?'70':'60';first.style.backgroundColor=row.parentElement.tagName==='THEAD'?'#293746':'#202832';}
-    if(second){second.style.transform='translate3d('+x+'px,0,0)';second.style.position='relative';second.style.zIndex=row.parentElement.tagName==='THEAD'?'69':'59';second.style.backgroundColor=row.parentElement.tagName==='THEAD'?'#293746':'#202832';}
+    if(first){const head=row.parentElement.tagName==='THEAD';first.style.transform='translate3d('+x+'px,0,0)';first.style.position=head?'sticky':'relative';first.style.top=head?'0':'auto';first.style.zIndex=head?'70':'60';first.style.backgroundColor=head?'#293746':'#202832';}
+    if(second){const head=row.parentElement.tagName==='THEAD';second.style.transform='translate3d('+x+'px,0,0)';second.style.position=head?'sticky':'relative';second.style.top=head?'0':'auto';second.style.zIndex=head?'69':'59';second.style.backgroundColor=head?'#293746':'#202832';}
   });
 }
 function fitWholeTableOnPhone(){
