@@ -950,21 +950,25 @@ async function scan(){
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
  if(!wrap||!table)return;
+ const body=document.body;
  if(window.innerWidth>700){
-  wrap.style.zoom='';
+  body.style.zoom='';
+  body.style.width='';
   wrap.style.width='';
+  wrap.style.maxWidth='';
   wrap.style.overflowX='auto';
   return;
  }
- // Scale the entire table wrapper, not the table element: this keeps sticky
- // first/second columns and all table columns in the same coordinate system.
+ // Zoom out the complete page content so every table column is visible at once.
+ // Keep the table's native 1390px layout and sticky first two columns intact.
  const naturalWidth=1390;
  const viewportWidth=Math.max(1,document.documentElement.clientWidth-16);
  const scale=Math.min(1,viewportWidth/naturalWidth);
+ body.style.width=naturalWidth+'px';
+ body.style.zoom=String(scale);
  wrap.style.width=naturalWidth+'px';
  wrap.style.maxWidth='none';
  wrap.style.overflowX='visible';
- wrap.style.zoom=String(scale);
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 window.addEventListener('orientationchange',()=>setTimeout(fitWholeTableOnPhone,150),{passive:true});
