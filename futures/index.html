@@ -55,9 +55,9 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:1390px;
- min-width:1390px;
- table-layout:fixed;
+ width:auto;
+ min-width:0;
+ table-layout:auto;
 }
 
 th,td{
@@ -103,14 +103,14 @@ th:first-child,td:first-child{
  text-align:left;
 }
 
-/* Все числовые столбцы, включая стаканы, имеют одинаковую ширину */
-th:nth-child(n+2):nth-child(-n+56),
-td:nth-child(n+2):nth-child(-n+56){
- width:52px;
- min-width:52px;
- max-width:52px;
- padding-left:1px;
- padding-right:1px;
+/* Числовые столбцы занимают ширину по фактическому содержимому */
+th:nth-child(n+2),
+td:nth-child(n+2){
+ width:auto;
+ min-width:0;
+ max-width:none;
+ padding-left:4px;
+ padding-right:4px;
  text-align:center;
 }
 
