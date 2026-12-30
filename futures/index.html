@@ -61,9 +61,9 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2690px;
- min-width:2690px;
- max-width:2690px;
+ width:3262px;
+ min-width:3262px;
+ max-width:3262px;
  table-layout:fixed;
 }
 
@@ -164,7 +164,7 @@ th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(38),td:nth-child(38),
 th:nth-child(50),td:nth-child(50),
-th:nth-child(56),td:nth-child(56){
+th:nth-child(62),td:nth-child(62){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -631,7 +631,7 @@ function predictOrdinaryRegression(model,features){
 }
 function startRegression(rows,startAt){
  regressionState={samples:[],model:null,startAt,nextAt:startAt+3*PRICE_WINDOW_STEP*60000};
- for(const row of rows){row._regressionPending=null;row.regressionForecast=null;}
+ for(const row of rows){row._regressionPending=null;row.regressionForecast=null;row.regressionValues=Array(12).fill(null);}
 }
 function updateRegression(rows,now){
  const stepMs=PRICE_WINDOW_STEP*60000;
@@ -654,7 +654,14 @@ function updateRegression(rows,now){
  const maxCount=Math.max(0,...regressionState.samples.map(x=>x.featureCount));
  if(maxCount>=3)regressionState.model=fitOrdinaryRegression(regressionState.samples,maxCount);
  const model=regressionState.model;
- if(model)for(const row of rows)row.regressionForecast=predictOrdinaryRegression(model,regressionFeatures(row,model.count));
+ for(const row of rows){
+  const forecast=model?predictOrdinaryRegression(model,regressionFeatures(row,model.count)):null;
+  const history=Array.isArray(row.regressionValues)?row.regressionValues:Array(12).fill(null);
+  for(let i=0;i<11;i++)history[i]=history[i+1];
+  history[11]=forecast;
+  row.regressionValues=history;
+  row.regressionForecast=forecast;
+ }
  regressionState.nextAt+=stepMs;
  if(regressionState.nextAt<=now)regressionState.nextAt=now+stepMs;
 }
@@ -1112,14 +1119,14 @@ async function scan(){
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
  if(!wrap||!table||window.innerWidth>700)return;
- const naturalWidth=2690;
+ const naturalWidth=3262;
  const availableWidth=Math.max(1,wrap.clientWidth);
  table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice().reverse(),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse(),...(x.bookImbalance||Array(12).fill(null)).slice().reverse(),x.regressionForecast];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice().reverse(),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse(),...(x.bookImbalance||Array(12).fill(null)).slice().reverse(),...(x.regressionValues||Array(12).fill(null)).slice().reverse()];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -1180,9 +1187,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1)),'Регрессия'];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1)),...Array.from({length:12},(_,i)=>'Регрессия '+(i+1))];
 
- const scales=Array.from({length:51},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const priceScale=Math.max(0,...visible.flatMap(x=>vals(x).slice(1,13).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.abs(Number(v)))));
