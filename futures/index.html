@@ -61,9 +61,9 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:2638px;
- min-width:2638px;
- max-width:2638px;
+ width:2690px;
+ min-width:2690px;
+ max-width:2690px;
  table-layout:fixed;
 }
 
@@ -187,6 +187,7 @@ const PRICE_WINDOW_STEP=1.648054846-1.018575307;
 const PRICE_WINDOWS=Array.from({length:13},(_,i)=>PRICE_WINDOW_START+i*PRICE_WINDOW_STEP);
 const $=id=>document.getElementById(id);
 let busy=false, timer=null, lastRows=[], lastVisibleRows=[], contractsCount=0;
+let regressionState={samples:[],model:null,nextAt:0,startAt:0};
 let manualSortColumn=null,manualSortDirection=-1,manualOrderSymbols=null;
 const fmt=(v,n=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toFixed(n);
 // Все запросы начальных данных выполняются через официальные WebSocket API Binance.
@@ -535,6 +536,127 @@ function createFuturesTradeStream(rows){
  }
  return {start,compute,close,getDiagnostics,getIntervalImbalance};
 }
+
+// Обычная множественная линейная регрессия (OLS).
+// Снимок четырёх блоков в момент t связывается с фактическим изменением цены
+// на следующем интервале. Обучение идёт на объединённых наблюдениях ТОП-100 Futures.
+function regressionFeatures(row,count){
+ const blocks=[row.priceChanges,row.tradeFrequency,row.tradeNotional,row.bookImbalance];
+ const result=[];
+ for(const block of blocks){
+  const values=(Array.isArray(block)?block:Array(12).fill(null)).slice().reverse();
+  for(let i=0;i<count;i++){
+   const value=values[i];
+   result.push(value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null);
+  }
+ }
+ return result;
+}
+function fitOrdinaryRegression(samples,count){
+ const p=count*4,valid=samples.filter(x=>Number.isFinite(x.target));
+ if(valid.length<p+2)return null;
+ const means=Array(p).fill(0),counts=Array(p).fill(0);
+ for(const sample of valid)for(let j=0;j<p;j++){
+  const v=sample.features[j];
+  if(v!==null&&v!==undefined&&Number.isFinite(v)){means[j]+=v;counts[j]++;}
+ }
+ for(let j=0;j<p;j++)means[j]=counts[j]?means[j]/counts[j]:0;
+ const stds=Array(p).fill(0);
+ for(const sample of valid)for(let j=0;j<p;j++){
+  const v=sample.features[j];
+  if(v!==null&&v!==undefined&&Number.isFinite(v))stds[j]+=(v-means[j])*(v-means[j]);
+ }
+ for(let j=0;j<p;j++)stds[j]=counts[j]>1?Math.sqrt(stds[j]/counts[j]):0;
+ const active=[];
+ for(let j=0;j<p;j++)if(counts[j]>1&&stds[j]>1e-12)active.push(j);
+ if(!active.length||valid.length<active.length+2)return null;
+ const yMean=valid.reduce((sum,x)=>sum+x.target,0)/valid.length;
+ const n=active.length,A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
+ const rows=valid.map(sample=>{
+  const z=active.map(j=>{
+   const v=sample.features[j];
+   return ((v!==null&&v!==undefined&&Number.isFinite(v)?v:means[j])-means[j])/stds[j];
+  });
+  return {z,y:sample.target-yMean};
+ });
+ for(const row of rows){
+  for(let i=0;i<n;i++){
+   b[i]+=row.z[i]*row.y;
+   for(let j=0;j<n;j++)A[i][j]+=row.z[i]*row.z[j];
+  }
+ }
+ // Pivoted elimination drops linearly dependent columns instead of adding Ridge penalties.
+ const permutation=active.slice(),matrix=A.map(r=>r.slice()),rhs=b.slice();
+ let rank=0,maxDiag=Math.max(0,...matrix.map((r,i)=>Math.abs(r[i])));
+ for(let k=0;k<n;k++){
+  let pivot=k;
+  for(let i=k+1;i<n;i++)if(matrix[i][i]>matrix[pivot][pivot])pivot=i;
+  if(!(matrix[pivot][pivot]>Math.max(1e-10,maxDiag*1e-10)))break;
+  if(pivot!==k){
+   [matrix[k],matrix[pivot]]=[matrix[pivot],matrix[k]];
+   for(let i=0;i<n;i++)[matrix[i][k],matrix[i][pivot]]=[matrix[i][pivot],matrix[i][k]];
+   [rhs[k],rhs[pivot]]=[rhs[pivot],rhs[k]];
+   [permutation[k],permutation[pivot]]=[permutation[pivot],permutation[k]];
+  }
+  const diagonal=matrix[k][k];
+  for(let i=k+1;i<n;i++){
+   const factor=matrix[i][k]/diagonal;
+   for(let j=k+1;j<n;j++)matrix[i][j]-=factor*matrix[k][j];
+   rhs[i]-=factor*rhs[k];matrix[i][k]=0;
+  }
+  rank++;
+ }
+ if(!rank)return null;
+ const solution=Array(n).fill(0);
+ for(let i=rank-1;i>=0;i--){
+  let value=rhs[i];
+  for(let j=i+1;j<rank;j++)value-=matrix[i][j]*solution[j];
+  solution[i]=value/matrix[i][i];
+ }
+ const coefficients=Array(p).fill(0);
+ for(let i=0;i<rank;i++){
+  const original=permutation[i];
+  coefficients[original]=solution[i]/stds[original];
+ }
+ return {count,means,coefficients,yMean,active:rank,observations:valid.length};
+}
+function predictOrdinaryRegression(model,features){
+ if(!model)return null;
+ let result=model.yMean;
+ for(let j=0;j<model.count*4;j++){
+  const raw=features[j],value=raw!==null&&raw!==undefined&&Number.isFinite(raw)?raw:model.means[j];
+  result+=model.coefficients[j]*(value-model.means[j]);
+ }
+ return Number.isFinite(result)?result:null;
+}
+function startRegression(rows,startAt){
+ regressionState={samples:[],model:null,startAt,nextAt:startAt+3*PRICE_WINDOW_STEP*60000};
+ for(const row of rows){row._regressionPending=null;row.regressionForecast=null;}
+}
+function updateRegression(rows,now){
+ const stepMs=PRICE_WINDOW_STEP*60000;
+ if(!regressionState.nextAt||now<regressionState.nextAt)return;
+ const elapsed=Math.floor((now-regressionState.startAt)/stepMs);
+ const count=Math.max(3,Math.min(12,elapsed-1));
+ for(const row of rows){
+  const pending=row._regressionPending;
+  const price=Number(row._livePrice||row.lastPrice);
+  if(pending&&Number.isFinite(price)&&pending.price>0){
+   const target=(price-pending.price)/pending.price*100;
+   if(Number.isFinite(target))regressionState.samples.push({features:pending.features,target,featureCount:pending.count});
+  }
+  if(Number.isFinite(price)&&price>0)row._regressionPending={features:regressionFeatures(row,count),count,price};
+  else row._regressionPending=null;
+ }
+ if(regressionState.samples.length>5000)regressionState.samples.splice(0,regressionState.samples.length-5000);
+ const maxCount=Math.max(0,...regressionState.samples.map(x=>x.featureCount));
+ if(maxCount>=3)regressionState.model=fitOrdinaryRegression(regressionState.samples,maxCount);
+ const model=regressionState.model;
+ if(model)for(const row of rows)row.regressionForecast=predictOrdinaryRegression(model,regressionFeatures(row,model.count));
+ regressionState.nextAt+=stepMs;
+ if(regressionState.nextAt<=now)regressionState.nextAt=now+stepMs;
+}
+
 let liveBookTimer=null;
 function updateAccumulatedBookImbalance(rows,manager,now){
  if(!manager||typeof manager.getCurrentImbalance!=='function')return;
@@ -927,6 +1049,7 @@ async function scan(){
   contractsCount=contracts.length;
   $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+' · подключаю минутные потоки…';
   const accumulationStart=Date.now();
+  startRegression(rows,accumulationStart);
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
@@ -967,6 +1090,7 @@ async function scan(){
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     const liveTrades=activeTradeManager?activeTradeManager.compute():0;
     updateAccumulatedBookImbalance(lastRows,activeDepthManagers[0],Date.now());
+    updateRegression(lastRows,Date.now());
     render(lastRows,true);
     $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · сделки Futures '+liveTrades+'/'+lastRows.length+' · обновления в реальном времени';
    }
@@ -986,14 +1110,14 @@ async function scan(){
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
  if(!wrap||!table||window.innerWidth>700)return;
- const naturalWidth=2638;
+ const naturalWidth=2690;
  const availableWidth=Math.max(1,wrap.clientWidth);
  table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice().reverse(),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse(),...(x.bookImbalance||Array(12).fill(null)).slice().reverse()];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice().reverse(),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse(),...(x.bookImbalance||Array(12).fill(null)).slice().reverse(),x.regressionForecast];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -1054,9 +1178,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1)),'Регрессия'];
 
- const scales=Array.from({length:50},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:51},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const priceScale=Math.max(0,...visible.flatMap(x=>vals(x).slice(1,13).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.abs(Number(v)))));
