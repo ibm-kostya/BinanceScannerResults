@@ -314,6 +314,8 @@ function createFuturesTickerStream(){
 function createFuturesTradeStream(rows){
  const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
  const boundaries=[18.27528873,11.29498686,6.980832421,4.314482337,2.666552742,1.648054847,1.018575307];
+ // Семь накопительных окон для частоты сделок; шесть промежутков ниже — для чистого объёма.
+ const frequencyWindows=boundaries.map(minutes=>minutes*60000);
  const windows=boundaries.slice(0,6).map((upper,i)=>({start:upper*60000,end:boundaries[i+1]*60000,duration:(upper-boundaries[i+1])*60000}));
  const maxWindow=boundaries[0]*60000,streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
  let socket=null,closed=false,startedAt=0;
@@ -341,18 +343,28 @@ function createFuturesTradeStream(rows){
   const now=Date.now(),cutoff=now-maxWindow;let ready=0;
   for(const row of rows){
    const events=row._tradeEvents||[];while(events.length&&events[0].time<cutoff)events.shift();
-   const net=[],frequency=[];
+   const net=[];
    for(const window of windows){
     const start=now-window.start,end=now-window.end;
-    if(start<startedAt){net.push(null);frequency.push(null);continue;}
-    let buys=0,sells=0,count=0;
-    for(const trade of events){if(trade.time<start||trade.time>=end)continue;count++;if(trade.buy)buys+=trade.quote;else sells+=trade.quote;}
+    if(start<startedAt){net.push(null);continue;}
+    let buys=0,sells=0;
+    for(const trade of events){if(trade.time<start||trade.time>=end)continue;if(trade.buy)buys+=trade.quote;else sells+=trade.quote;}
     const total=buys+sells;
     net.push(total>0?(buys-sells)/total*100:0);
-    frequency.push(count/(window.duration/1000));
    }
-   row.tradeNetChanges=net;row.tradeFrequency=frequency;
-   if(net.some(v=>v!==null)||frequency.some(v=>v!==null))ready++;
+   // Семь частот (сделок/с) за накопительные окна, затем шесть относительных изменений.
+   const cumulativeFrequencies=frequencyWindows.map(duration=>{
+    if(now-duration<startedAt)return null;
+    const start=now-duration;let count=0;
+    for(const trade of events)if(trade.time>=start&&trade.time<=now)count++;
+    return count/(duration/1000);
+   });
+   const frequencyChanges=cumulativeFrequencies.slice(0,6).map((value,i)=>{
+    const next=cumulativeFrequencies[i+1];
+    return Number.isFinite(value)&&value>0&&Number.isFinite(next)?(next-value)/value*100:null;
+   });
+   row.tradeNetChanges=net;row.tradeFrequency=frequencyChanges;
+   if(net.some(v=>v!==null)||frequencyChanges.some(v=>v!==null))ready++;
   }
   return ready;
  }
