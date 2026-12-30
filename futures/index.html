@@ -152,16 +152,12 @@ tr:hover td{
 }
 
 @media (max-width: 700px){
- /* На телефоне прокручивается сама страница по горизонтали.
-    Это позволяет двум первым столбцам прилипать к краю экрана,
-    а остальным столбцам проходить под ними. */
- html,body{overflow-x:auto!important}
- body{padding:8px;min-width:100%}
- .tablewrap{width:max-content;max-width:none;overflow:visible!important;max-height:none;border:0;position:static;isolation:auto}
+ body{padding:8px;overflow-x:hidden}
+ .tablewrap{width:100%;max-width:100%;overflow-x:auto!important;overflow-y:hidden!important;max-height:none;border:0;position:relative;isolation:isolate;touch-action:pan-x pan-y}
  #tbl{width:1390px;min-width:1390px;max-width:1390px}
- #tbl th:first-child,#tbl td:first-child{position:sticky!important;left:0!important;z-index:60!important}
- #tbl th:nth-child(2),#tbl td:nth-child(2){position:sticky!important;left:90px!important;z-index:59!important}
- #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important}
+ #tbl th:first-child,#tbl td:first-child{position:relative!important;left:auto!important;z-index:60!important;background:#202832!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){position:relative!important;left:auto!important;z-index:59!important;background:#202832!important}
+ #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important;background:#293746!important}
 }
 
 
@@ -955,19 +951,36 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 
+function syncFrozenColumns(){
+  const wrap=$('tablewrap'),table=$('tbl');
+  if(!wrap||!table||window.innerWidth>700)return;
+  const x=wrap.scrollLeft||0;
+  table.querySelectorAll('tr').forEach(row=>{
+    const first=row.children[0],second=row.children[1];
+    if(first){first.style.transform='translate3d('+x+'px,0,0)';first.style.position='relative';first.style.zIndex=row.parentElement.tagName==='THEAD'?'70':'60';first.style.backgroundColor=row.parentElement.tagName==='THEAD'?'#293746':'#202832';}
+    if(second){second.style.transform='translate3d('+x+'px,0,0)';second.style.position='relative';second.style.zIndex=row.parentElement.tagName==='THEAD'?'69':'59';second.style.backgroundColor=row.parentElement.tagName==='THEAD'?'#293746':'#202832';}
+  });
+}
 function fitWholeTableOnPhone(){
-  // Не масштабируем страницу: горизонтальная прокрутка должна работать
-  // внутри tablewrap, чтобы два первых столбца оставались закреплёнными.
   const wrap=$('tablewrap');
   if(!wrap)return;
   if(window.innerWidth<=700){
     wrap.style.width='100%';
     wrap.style.maxWidth='100%';
-    wrap.style.overflowX='visible';
+    wrap.style.overflowX='auto';
+    wrap.style.overflowY='hidden';
+    if(!wrap.dataset.freezeListener){
+      wrap.addEventListener('scroll',syncFrozenColumns,{passive:true});
+      wrap.dataset.freezeListener='1';
+    }
+    syncFrozenColumns();
   }else{
     wrap.style.width='';
     wrap.style.maxWidth='';
     wrap.style.overflowX='auto';
+    wrap.style.overflowY='visible';
+    const table=$('tbl');
+    if(table)table.querySelectorAll('th,td').forEach(cell=>cell.style.transform='');
   }
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
