@@ -947,6 +947,14 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 
+function fitWholeTableOnPhone(){
+ const wrap=$('tablewrap'),table=$('tbl');
+ if(!wrap||!table||window.innerWidth>700)return;
+ const naturalWidth=1390;
+ const availableWidth=Math.max(1,wrap.clientWidth);
+ table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
+}
+window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse()];
@@ -1021,6 +1029,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  let out='<thead><tr>'+labels.map((x,i)=>'<th data-sort-col="'+i+'" role="button" aria-label="Сортировать по '+x+'" title="Нажмите для сортировки по '+x+'">'+x+'</th>').join('')+'</tr></thead><tbody>';
   visible.forEach(x=>{const cells=vals(x).map((v,j)=>{const bg=j>=1&&j<=12?colorForPrice(v):colorFor(v,j);return '<td style="background:'+bg+';color:#fff">'+(j===0?(Number.isFinite(Number(v))?Number(v).toFixed(2):'—'):fmtCell(v,j+1))+'</td>';}).join('');out+='<tr><td>'+x.ticker+'</td>'+cells+'</tr>';});
  $('tbl').innerHTML=out+'</tbody>';
+ requestAnimationFrame(fitWholeTableOnPhone);
  requestAnimationFrame(()=>{const wrap=$('tablewrap');if(!wrap)return;if(preserveScroll){wrap.scrollLeft=savedLeft;wrap.scrollTop=savedTop;return;}const vertical=document.querySelector('#tbl thead th:nth-child(22)');if(vertical){const a=wrap.getBoundingClientRect(),b=vertical.getBoundingClientRect();wrap.scrollLeft=Math.max(0,Math.min(wrap.scrollWidth-wrap.clientWidth,wrap.scrollLeft+b.left-(a.left+wrap.clientWidth/2)));}});
 }
 // Ручная сортировка по нажатию на заголовок любого столбца.
