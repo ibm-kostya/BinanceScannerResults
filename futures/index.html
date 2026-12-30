@@ -466,15 +466,16 @@ function createFuturesTradeStream(rows){
   for(const row of rows){
    const list=history.get(row.symbol)||[];
    if(!Array.isArray(row._accumulatedTradeFrequency))row._accumulatedTradeFrequency=Array(12).fill(null);
+   if(!Array.isArray(row._accumulatedTradeNotional))row._accumulatedTradeNotional=Array(12).fill(null);
    // Чистая частота: разница количества агрессивных покупок и продаж
    // за окно, в пересчёте на секунду; затем результат накапливается как цена.
    if(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
     const windowEnd=row._frequencyNextAccumulationAt;
     const windowStart=windowEnd-stepMs;
-    let buyCount=0,sellCount=0;
+    let buyCount=0,sellCount=0,buyNotional=0,sellNotional=0;
     for(const trade of list){
      if(trade.time<windowStart||trade.time>=windowEnd)continue;
-     if(trade.buy)buyCount+=trade.count;else sellCount+=trade.count;
+     if(trade.buy){buyCount+=trade.count;buyNotional+=trade.notional;}else{sellCount+=trade.count;sellNotional+=trade.notional;}
     }
     diag.windowEvents[0]+=buyCount+sellCount;
     const netFrequency=(buyCount-sellCount)/stepSeconds;
@@ -482,10 +483,16 @@ function createFuturesTradeStream(rows){
     const previous=row._accumulatedTradeFrequency[11];
     row._accumulatedTradeFrequency[11]=previous==null?netFrequency:previous+netFrequency;
     row._currentTradeFrequency=netFrequency;
+    for(let j=0;j<11;j++)row._accumulatedTradeNotional[j]=row._accumulatedTradeNotional[j+1];
+    const previousNotional=row._accumulatedTradeNotional[11];
+    const netNotional=buyNotional-sellNotional;
+    row._accumulatedTradeNotional[11]=previousNotional==null?netNotional:previousNotional+netNotional;
+    row._currentTradeNotional=netNotional;
     row._frequencyNextAccumulationAt+=stepMs;
    }
     if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
    row.tradeFrequency=row._accumulatedTradeFrequency.slice();
+   row.tradeNotional=row._accumulatedTradeNotional.slice();
    if((perSymbol.get(row.symbol)||0)>0)ready++;
   }
   const open=groupStats.filter(x=>x.state==='открыт').length;
@@ -957,7 +964,7 @@ function fitWholeTableOnPhone(){
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse()];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse()];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -1018,9 +1025,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес USDT '+(i+1))];
 
- const scales=Array.from({length:26},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:38},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const priceScale=Math.max(0,...visible.flatMap(x=>vals(x).slice(1,13).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.abs(Number(v)))));
