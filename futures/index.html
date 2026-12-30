@@ -785,7 +785,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
   if(manualSortColumn>0){
    const valueFor=row=>manualSortColumn===1?row.change24h:vals(row)[manualSortColumn-1];
    const isPriceColumn=manualSortColumn>=2&&manualSortColumn<=13;
-   const volumeFor=row=>isPriceColumn?(row.volumeChanges||[])[11-(manualSortColumn-2)]:null;
+   const volumeFor=row=>isPriceColumn?(row.volumeChanges||[])[manualSortColumn-2]:null;
    const positive=[],negative=[],discordantPositive=[],discordantNegative=[],neutral=[];
    for(const row of rows){
     const price=Number(valueFor(row));
