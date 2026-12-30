@@ -140,8 +140,7 @@ th:nth-child(38),td:nth-child(38){
 }
 </style></head><body>
 <h1>Система Ниппель</h1>
-<div style="display:flex;align-items:center;gap:12px;margin:0 0 14px"><button id="refresh" type="button" style="background:#176b45;color:#fff;border:1px solid #3c9b70;border-radius:7px;padding:9px 16px;font:600 14px system-ui;cursor:pointer">Запустить один раз</button><span id="refreshhint" style="color:#f0c674;font-size:12px">Автозапуск отключён · запуск только вручную</span></div>
-<div class="meta" id="meta">Сканер на паузе. Запросы REST к Binance не выполняются.</div>
+<div class="meta" id="meta">Автоматическое подключение к Binance WebSocket…</div>
 <div class="stats" id="stats"></div>
 <div class="tablewrap" id="tablewrap"><table id="tbl"></table></div>
 <div id="status" role="status" aria-live="polite" style="display:block;margin:12px 0;padding:10px 12px;border:1px solid #536477;border-radius:7px;background:#1b222b;color:#fff;white-space:normal;overflow-wrap:anywhere">Ожидание запуска сканера…</div>
@@ -687,7 +686,7 @@ async function scan(){
  if(activePriceManager){try{activePriceManager.close()}catch(_){}activePriceManager=null;}
  if(activeMarkManager){try{activeMarkManager.close()}catch(_){}activeMarkManager=null;}
  if(activeTickerManager){try{activeTickerManager.close()}catch(_){}activeTickerManager=null;}
- activeDepthManagers=[];$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
+ activeDepthManagers=[];
  $('status').textContent='Получаю список контрактов и рыночные данные через WebSocket API…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
   $('status').textContent='Собираю ТОП-100 из потока 24ч тикеров Futures…';
@@ -758,7 +757,7 @@ async function scan(){
   $('meta').textContent='Сканирование не выполнено';
   $('status').textContent='Ошибка подключения: '+e.message+' · Время до ошибки: '+elapsed+' с. Проверь WebSocket-соединение и доступность Binance.';
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
- }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
+ }finally{busy=false}
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
@@ -864,8 +863,7 @@ $('tbl').addEventListener('click',event=>{
  }else{manualSortColumn=column;manualSortDirection=column===0?1:-1;}
  if(lastRows.length)render(lastRows,true,manualSortColumn!==null);
 });
-// Автоматический запуск при открытии страницы; кнопка позволяет перезапустить сканирование.
-$('refresh').addEventListener('click',()=>{if(!busy)scan();});
+// Автоматическая работа сканера при открытии страницы без ручного запуска/остановки.
 scan();
 
 })();
