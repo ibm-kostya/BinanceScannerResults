@@ -443,32 +443,28 @@ function createFuturesTradeStream(rows){
  }
  function compute(){
   const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);
+  const stepMs=PRICE_WINDOW_STEP*60000,stepSeconds=stepMs/1000;
   for(const row of rows){
    const list=history.get(row.symbol)||[];
-   const frequency=[];
-   for(let i=0;i<1;i++){
-    const durationMs=PRICE_WINDOW_STEP*60000,from=now-durationMs;
-    if(!startedAt||now-startedAt<PRICE_WINDOW_STEP*60000){frequency.push(null);continue;}
+   if(!Array.isArray(row._accumulatedTradeFrequency))row._accumulatedTradeFrequency=Array(12).fill(null);
+   // Каждая запись — фактическое число сделок в секунду за отдельное,
+   // неперекрывающееся окно. Значения не вычитаются и не суммируются.
+   while(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
+    const windowEnd=row._frequencyNextAccumulationAt;
+    const windowStart=windowEnd-stepMs;
     let count=0;
     for(const trade of list){
-     if(trade.time<from||trade.time>now)continue;
+     if(trade.time<windowStart||trade.time>=windowEnd)continue;
      count++;
     }
-    diag.windowEvents[i]+=count;
-    if(!count){frequency.push(null);continue;}
-    frequency.push(count/(durationMs/1000));
-   }
-   row._currentTradeFrequency=frequency[0];
-   row.tradeFrequency=row._accumulatedTradeFrequency||Array(12).fill(null);
-   const stepMs=PRICE_WINDOW_STEP*60000;
-   if(Number.isFinite(row._frequencyNextAccumulationAt)&&now>=row._frequencyNextAccumulationAt){
-    const previous=row._accumulatedTradeFrequency||Array(12).fill(null);
-    for(let j=0;j<11;j++)row._accumulatedTradeFrequency[j]=previous[j+1];
-    row._accumulatedTradeFrequency[11]=row._currentTradeFrequency==null?previous[11]:row._currentTradeFrequency;
-    row.tradeFrequency=row._accumulatedTradeFrequency.slice();
+    diag.windowEvents[0]+=count;
+    const actualFrequency=count/stepSeconds;
+    for(let j=0;j<11;j++)row._accumulatedTradeFrequency[j]=row._accumulatedTradeFrequency[j+1];
+    row._accumulatedTradeFrequency[11]=actualFrequency;
+    row._currentTradeFrequency=actualFrequency;
     row._frequencyNextAccumulationAt+=stepMs;
-    if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
    }
+   row.tradeFrequency=row._accumulatedTradeFrequency.slice();
    if((perSymbol.get(row.symbol)||0)>0)ready++;
   }
   const open=groupStats.filter(x=>x.state==='открыт').length;
