@@ -134,7 +134,8 @@ th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
 th:nth-child(26),td:nth-child(26),
 th:nth-child(32),td:nth-child(32),
-th:nth-child(38),td:nth-child(38){
+th:nth-child(38),td:nth-child(38),
+th:nth-child(44),td:nth-child(44){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -280,6 +281,7 @@ let activeDepthManagers=[];
 let activePriceManager=null;
 let activeMarkManager=null;
 let activeTickerManager=null;
+let activeTradeManager=null;
 function createFuturesTickerStream(){
  const tickers=new Map();let socket=null,closed=false;
  async function start(){
@@ -304,6 +306,52 @@ function createFuturesTickerStream(){
   return Array.from(tickers.values()).sort((a,b)=>Number(b.quoteVolume)-Number(a.quoteVolume)).slice(0,100);
  }
  function compute(rows){let updated=0;for(const row of rows){const t=tickers.get(row.symbol);if(!t)continue;row.change24h=Number(t.priceChangePercent);row.quoteVolume24h=Number(t.quoteVolume);updated++;}return updated;}
+ function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
+ return {start,compute,close};
+}
+// Поток реальных сделок Futures: шесть последовательных интервалов
+// одинаковой длины, чистый объём и число сделок в секунду.
+function createFuturesTradeStream(rows){
+ const bySymbol=new Map(rows.map(row=>[row.symbol,row]));
+ const duration=PRICE_WINDOW_STEP*60000,streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
+ let socket=null,closed=false,startedAt=0;
+ function onMessage(event){
+  let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
+  const trade=msg.data||msg;if(!trade||!trade.s)return;
+  const row=bySymbol.get(String(trade.s).toUpperCase());if(!row)return;
+  const time=Number(trade.T),price=Number(trade.p),quantity=Number(trade.q);
+  if(!Number.isFinite(time)||!Number.isFinite(price)||price<=0||!Number.isFinite(quantity)||quantity<=0)return;
+  row._tradeEvents.push({time,quote:price*quantity,buy:trade.m===false});
+ }
+ async function start(){
+  startedAt=Date.now();
+  for(const row of rows){row._tradeEvents=[];row.tradeNetChanges=Array(6).fill(null);row.tradeFrequency=Array(6).fill(null);}
+  await new Promise((resolve,reject)=>{
+   let settled=false;socket=new WebSocket('wss://fstream.binance.com/market/stream?streams='+streams);
+   const timeout=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Futures trades WebSocket connection timeout'));try{socket.close()}catch(_){}}},15000);
+   socket.onopen=()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve();};
+   socket.onerror=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(new Error('Futures trades WebSocket connection error'));}};
+   socket.onmessage=onMessage;socket.onclose=()=>{if(!closed)for(const row of rows)row._tradeStreamDisconnected=true;};
+  });
+  return rows.length;
+ }
+ function compute(){
+  const now=Date.now(),cutoff=now-6*duration;let ready=0;
+  for(const row of rows){
+   const events=row._tradeEvents||[];while(events.length&&events[0].time<cutoff)events.shift();
+   const net=[],frequency=[];
+   for(let i=0;i<6;i++){
+    const end=now-(5-i)*duration,start=end-duration;
+    if(start<startedAt){net.push(null);frequency.push(null);continue;}
+    let buys=0,sells=0,count=0;
+    for(const trade of events){if(trade.time<start||trade.time>=end)continue;count++;if(trade.buy)buys+=trade.quote;else sells+=trade.quote;}
+    const total=buys+sells;net.push(total>0?(buys-sells)/total*100:0);frequency.push(count/(duration/1000));
+   }
+   row.tradeNetChanges=net;row.tradeFrequency=frequency;
+   if(net.some(v=>v!==null)||frequency.some(v=>v!==null))ready++;
+  }
+  return ready;
+ }
  function close(){closed=true;if(socket){try{socket.close()}catch(_){}socket=null;}}
  return {start,compute,close};
 }
@@ -687,6 +735,7 @@ async function scan(){
  if(activePriceManager){try{activePriceManager.close()}catch(_){}activePriceManager=null;}
  if(activeMarkManager){try{activeMarkManager.close()}catch(_){}activeMarkManager=null;}
  if(activeTickerManager){try{activeTickerManager.close()}catch(_){}activeTickerManager=null;}
+ if(activeTradeManager){try{activeTradeManager.close()}catch(_){}activeTradeManager=null;}
  activeDepthManagers=[];$('refresh').disabled=true;$('refresh').textContent='Сканирование…';
  $('status').textContent='Получаю список контрактов и рыночные данные через WebSocket API…';$('meta').textContent='Подключение к Binance USD-M Futures…';
  try{
@@ -707,7 +756,7 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),currentRegressionSlope:null,regressionHistory:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null],spotOrderBookChanges:[null,null,null,null,null,null]
+   orderBookChanges:[null,null,null,null,null,null],tradeNetChanges:Array(6).fill(null),tradeFrequency:Array(6).fill(null),_tradeEvents:[]
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
@@ -716,20 +765,15 @@ async function scan(){
   const bookCandidates=rows.slice();
   for(const row of rows){
    row.orderBookChanges=[null,null,null,null,null,null];
-   row.spotOrderBookChanges=[null,null,null,null,null,null];
   }
   const futuresDepthManager=createLocalDepthManager(bookCandidates,'Futures');
-  const spotDepthManager=createLocalDepthManager(bookCandidates,'Spot');
   const futuresPriceManager=createFuturesPriceStream(bookCandidates);
-  activeDepthManagers=[futuresDepthManager,spotDepthManager];
-  activePriceManager=futuresPriceManager;
-  const [futuresBookResult,spotBookResult]=await Promise.all([
-   futuresDepthManager.start(),spotDepthManager.start()
-  ]);
-  await futuresPriceManager.start();
-  futuresApi.close();spotApi.close();
+  const futuresTradeManager=createFuturesTradeStream(bookCandidates);
+  activeDepthManagers=[futuresDepthManager];activePriceManager=futuresPriceManager;activeTradeManager=futuresTradeManager;
+  const futuresBookResult=await futuresDepthManager.start();
+  await Promise.all([futuresPriceManager.start(),futuresTradeManager.start()]);
+  futuresApi.close();
   const bookOk=futuresBookResult.ready;
-  const spotBookOk=spotBookResult.ready;
   renderBookErrors();
   renderBookGroups();
   // Keep 24h change as data only. render() preserves manual table sorting.
@@ -739,20 +783,20 @@ async function scan(){
   liveBookTimer=setInterval(()=>{
    if(!busy&&activeDepthManagers.length){
     const readyF=activeDepthManagers[0].compute();
-    const readyS=activeDepthManagers[1].compute();
+    const readyTrades=activeTradeManager?activeTradeManager.compute():0;
     renderBookErrors();
     renderBookGroups();
     const livePrices=activePriceManager?activePriceManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     render(lastRows,true);
-    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · Spot '+readyS+'/'+lastRows.length+' · обновления в реальном времени';
+    $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · сделки Futures '+readyTrades+'/'+lastRows.length+' · обновления в реальном времени';
    }
   },500);
   const candleTimes=rows.map(x=>x.candleEnd).filter(Number.isFinite);const stamp=candleTimes.length?new Date(Math.max(...candleTimes)).toLocaleString():'ожидание первых свечей WebSocket';
   $('meta').textContent='Обновлено: '+new Date().toLocaleString()+' · Последняя закрытая свеча: '+stamp+' · Источник: Binance WebSocket API + WebSocket streams';
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
-  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · kline-потоки '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+' · Spot стаканы '+spotBookOk+'/'+contracts.length+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
+  $('status').textContent='Готово: ТОП-100 по 24ч объёму — '+contracts.length+' · kline-потоки '+ok+'/'+contracts.length+' · Futures стаканы '+bookOk+'/'+contracts.length+' · сделки Futures: WebSocket подключён+' · ошибок '+errors+' · Время запуска: '+elapsed+' с'+(errorSamples.length?' · '+errorSamples.join(' | '):'');
  }catch(e){
   const elapsed=((Date.now()-scanStarted)/1000).toFixed(1);
   $('meta').textContent='Сканирование не выполнено';
@@ -762,7 +806,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.spotOrderBookChanges||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.tradeNetChanges||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -840,7 +884,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Стакан Spot % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Стакан Futures % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистый объём сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок/с '+(i+1))];
 
  const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
