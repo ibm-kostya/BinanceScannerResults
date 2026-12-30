@@ -138,7 +138,7 @@ th:nth-child(38),td:nth-child(38),
 th:nth-child(44),td:nth-child(44),
 th:nth-child(50),td:nth-child(50),
 th:nth-child(56),td:nth-child(56),
-th:nth-child(56),td:nth-child(56){
+th:nth-child(62),td:nth-child(62){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -367,16 +367,30 @@ function createFuturesTradeStream(rows){
  }
  function compute(){
   const now=Date.now();let ready=0;
-  for(const row of rows){const list=trades.get(row.symbol)||[],netUSDT=[],netPct=[],avgPrice=[];
+  for(const row of rows){
+   const list=trades.get(row.symbol)||[],netUSDT=[],netPct=[],avgPrice=[],frequency=[];
    for(let i=0;i<WINDOWS.length;i++){
     const [olderMinutes,newerMinutes]=WINDOWS[i];
     const start=now-olderMinutes*60000,end=now-newerMinutes*60000;
-    let buy=0,sell=0,qtySum=0,quoteSum=0;
-    if(!startedAt||start<startedAt){netUSDT.push(null);netPct.push(null);avgPrice.push(null);continue;}
-    for(const t of list){if(t.time<start||t.time>=end)continue;qtySum+=t.qty;quoteSum+=t.notional;if(t.buy)buy+=t.notional;else sell+=t.notional;}
-    const total=buy+sell,net=buy-sell;
-    netUSDT.push(net);netPct.push(total>0?net/total*100:null);avgPrice.push(qtySum>0?quoteSum/qtySum:null);
-   }row.netTradeUSDT=netUSDT;row.netTradePct=netPct;row.avgTradePrice=avgPrice;if(list.length)ready++;
+    let buy=0,sell=0,qtySum=0,quoteSum=0,count=0;
+    if(!startedAt||start<startedAt){netUSDT.push(null);netPct.push(null);avgPrice.push(null);frequency.push(null);continue;}
+    for(const t of list){
+     if(t.time<start||t.time>=end)continue;
+     count++;qtySum+=t.qty;quoteSum+=t.notional;
+     if(t.buy)buy+=t.notional;else sell+=t.notional;
+    }
+    const total=buy+sell,net=buy-sell,windowSeconds=(olderMinutes-newerMinutes)*60;
+    netUSDT.push(net);netPct.push(total>0?net/total*100:null);
+    avgPrice.push(qtySum>0?quoteSum/qtySum:null);
+    frequency.push(windowSeconds>0?count/windowSeconds:null);
+   }
+   const priceChange=avgPrice.map((older,i)=>{
+    const newer=i===0?(list.length?list[list.length-1].price:null):avgPrice[i-1];
+    return Number.isFinite(older)&&older>0&&Number.isFinite(newer)&&newer>0?(newer-older)/older*100:null;
+   });
+   row.netTradeUSDT=netUSDT;row.netTradePct=netPct;
+   row.avgTradePriceChange=priceChange;row.tradeFrequency=frequency;
+   if(list.length)ready++;
   }return ready;
  }
  async function start(){if(!rows.length)return 0;startedAt=Date.now();await new Promise((resolve,reject)=>{
@@ -745,7 +759,7 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null],netTradeUSDT:Array(6).fill(null),netTradePct:Array(6).fill(null)
+   orderBookChanges:[null,null,null,null,null,null],netTradeUSDT:Array(6).fill(null),netTradePct:Array(6).fill(null),avgTradePriceChange:Array(6).fill(null),tradeFrequency:Array(6).fill(null)
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
@@ -793,7 +807,7 @@ async function scan(){
 }
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.bookNetUSDT||Array(6).fill(null)),...(x.avgTradePrice||Array(6).fill(null)),...(x.netTradeUSDT||Array(6).fill(null)),...(x.netTradePct||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.bookNetUSDT||Array(6).fill(null)),...(x.avgTradePriceChange||Array(6).fill(null)),...(x.netTradeUSDT||Array(6).fill(null)),...(x.netTradePct||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -871,7 +885,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Средняя цена стакана % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница стакана USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Средняя цена сделок '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница сделок % '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Средняя цена стакана % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница стакана USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Изменение средней цены сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок /с '+(i+1))];
 
  const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
