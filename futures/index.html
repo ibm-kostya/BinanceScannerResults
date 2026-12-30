@@ -350,8 +350,9 @@ function createFuturesMarkPriceStream(){
 // m=false — агрессивная покупка, m=true — агрессивная продажа; выводится покупка минус продажа.
 function createFuturesTradeStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@trade').join('/');
- // Шесть накопительных окон: каждое включает все сделки от текущего момента
- // назад на заданную длительность. Поэтому свежая сделка участвует во всех окнах.
+ // Шесть независимых скользящих окон разной длительности.
+ // Каждое начинает показываться только после набора полной длительности;
+ // затем постоянно передаёт собственный результат за свой интервал.
  const WINDOWS=[1.018575307,1.648054847,2.666552742,4.314482337,6.980832421,11.29498686];
  const trades=new Map(rows.map(row=>[row.symbol,[]]));
  const perSymbol=new Map(rows.map(row=>[row.symbol,0]));
@@ -374,22 +375,25 @@ function createFuturesTradeStream(rows){
    const list=trades.get(row.symbol)||[],netUSDT=[],avgPrice=[],frequency=[];
    const lastTrade=list.length?list[list.length-1].price:null;
    for(let i=0;i<WINDOWS.length;i++){
-    const windowStart=now-WINDOWS[i]*60000;
-    const start=Math.max(windowStart,startedAt||windowStart),end=now;
+    const durationMs=WINDOWS[i]*60000;
+    // До полного формирования конкретного окна все три его показателя пустые.
+    if(!startedAt||now-startedAt<durationMs){
+     netUSDT.push(null);avgPrice.push(null);frequency.push(null);continue;
+    }
+    const start=now-durationMs,end=now;
     let buy=0,sell=0,qtySum=0,quoteSum=0,count=0;
-    if(!startedAt||end<=start){netUSDT.push(null);avgPrice.push(null);frequency.push(null);continue;}
     for(const t of list){
      if(t.time<start||t.time>end)continue;
      count++;qtySum+=t.qty;quoteSum+=t.notional;
      if(t.buy)buy+=t.notional;else sell+=t.notional;
     }
     diag.windowEvents[i]+=count;
-    const windowSeconds=(end-start)/1000;
+    // Если за сформированное окно не было сделок, данных для показателей нет.
     netUSDT.push(count?buy-sell:null);
-    avgPrice.push(qtySum>0?quoteSum/qtySum:null);
-    frequency.push(windowSeconds>0?count/windowSeconds:null);
+    avgPrice.push(count&&qtySum>0?quoteSum/qtySum:null);
+    frequency.push(count?count/WINDOWS[i]/60:null);
    }
-   // Отклонение последней цены исполнения от VWAP каждого накопительного окна.
+   // Последняя цена исполнения сравнивается с VWAP каждого собственного окна.
    const priceChange=avgPrice.map(v=>Number.isFinite(v)&&v>0&&Number.isFinite(lastTrade)&&lastTrade>0?(lastTrade-v)/v*100:null);
    row.netTradeUSDT=netUSDT;
    row.avgTradePriceChange=priceChange;row.tradeFrequency=frequency;
@@ -406,7 +410,7 @@ function createFuturesTradeStream(rows){
    'Сообщений WebSocket: '+diag.frames+' · распознано сделок: '+diag.valid+' · некорректных: '+diag.invalid+' · неизвестных: '+diag.unknown,
    'Монет с поступившими сделками: '+(rows.length-zero)+'/'+rows.length+' · без сделок: '+zero,
    'Последнее сообщение: '+age(diag.lastMessageAt)+' · последняя сделка: '+age(diag.lastTradeAt),
-   'Сделок в 6 накопительных окнах (от короткого к длинному): '+diag.windowEvents.join(' / '),
+   'Сделок в 6 независимых окнах (от короткого к длинному): '+diag.windowEvents.join(' / '),
    'WebSocket: '+(socket?['CONNECTING','OPEN','CLOSING','CLOSED'][socket.readyState]||socket.readyState:'не создан')+
     (diag.closeCode!==null?' · код закрытия '+diag.closeCode+' · '+diag.closeReason:''),
    diag.error?'Последняя ошибка: '+diag.error:'',
