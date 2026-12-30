@@ -485,9 +485,10 @@ function createFuturesTradeStream(rows){
     row._currentTradeFrequency=netFrequency;
     for(let j=0;j<11;j++)row._accumulatedTradeNotional[j]=row._accumulatedTradeNotional[j+1];
     const previousNotional=row._accumulatedTradeNotional[11];
-    const netNotional=buyNotional-sellNotional;
-    row._accumulatedTradeNotional[11]=previousNotional==null?netNotional:previousNotional+netNotional;
-    row._currentTradeNotional=netNotional;
+    const totalNotional=buyNotional+sellNotional;
+    const netNotionalPercent=totalNotional>0?(buyNotional-sellNotional)/totalNotional*100:null;
+    row._accumulatedTradeNotional[11]=netNotionalPercent==null?previousNotional:(previousNotional==null?netNotionalPercent:previousNotional+netNotionalPercent);
+    row._currentTradeNotional=netNotionalPercent;
     row._frequencyNextAccumulationAt+=stepMs;
    }
     if(row._frequencyNextAccumulationAt<=now)row._frequencyNextAccumulationAt=now+stepMs;
