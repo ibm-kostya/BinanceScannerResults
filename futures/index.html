@@ -637,7 +637,7 @@ function updateRegression(rows,now){
  const stepMs=PRICE_WINDOW_STEP*60000;
  if(!regressionState.nextAt||now<regressionState.nextAt)return;
  const elapsed=Math.floor((now-regressionState.startAt)/stepMs);
- const count=Math.max(3,Math.min(12,elapsed-1));
+ const count=Math.max(3,Math.min(12,elapsed));
  for(const row of rows){
   const pending=row._regressionPending;
   const price=Number(row._livePrice||row.lastPrice);
@@ -1049,7 +1049,6 @@ async function scan(){
   contractsCount=contracts.length;
   $('status').textContent='ТОП-100 по объёму 24ч: '+contracts.length+' · подключаю минутные потоки…';
   const accumulationStart=Date.now();
-  startRegression(rows,accumulationStart);
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
@@ -1057,6 +1056,7 @@ async function scan(){
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    _accumulatedTradeFrequency:Array(12).fill(null),tradeFrequency:Array(12).fill(null),_frequencyNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,bookImbalance:Array(12).fill(null),_bookAccumulatedTotal:0,_bookNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000
   }));
+  startRegression(rows,accumulationStart);
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
   // Весь список сохраняем без фильтрации; порядок строк задаёт история корреляции.
