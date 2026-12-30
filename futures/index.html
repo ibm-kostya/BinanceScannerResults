@@ -61,9 +61,9 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:1390px;
- min-width:1390px;
- max-width:1390px;
+ width:2014px;
+ min-width:2014px;
+ max-width:2014px;
  table-layout:fixed;
 }
 
@@ -957,7 +957,7 @@ async function scan(){
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
  if(!wrap||!table||window.innerWidth>700)return;
- const naturalWidth=1390;
+ const naturalWidth=2014;
  const availableWidth=Math.max(1,wrap.clientWidth);
  table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
 }
