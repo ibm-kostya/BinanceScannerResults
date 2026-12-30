@@ -697,6 +697,7 @@ function fullBookNetBands(book){
   }
   cumulative.push(bidTotal-askTotal);
  }
+ previousNet=cumulative[0];
  return cumulative.slice(1).map(net=>{const band=net-previousNet;previousNet=net;return band;});
 }
 function average(candles,minutes,field){
