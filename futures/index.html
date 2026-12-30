@@ -949,12 +949,25 @@ async function scan(){
 
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
- if(!wrap||!table||window.innerWidth>700)return;
+ if(!wrap||!table)return;
+ if(window.innerWidth>700){
+  wrap.style.zoom='';
+  wrap.style.width='';
+  wrap.style.overflowX='auto';
+  return;
+ }
+ // Scale the entire table wrapper, not the table element: this keeps sticky
+ // first/second columns and all table columns in the same coordinate system.
  const naturalWidth=1390;
- const availableWidth=Math.max(1,wrap.clientWidth);
- table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
+ const viewportWidth=Math.max(1,document.documentElement.clientWidth-16);
+ const scale=Math.min(1,viewportWidth/naturalWidth);
+ wrap.style.width=naturalWidth+'px';
+ wrap.style.maxWidth='none';
+ wrap.style.overflowX='visible';
+ wrap.style.zoom=String(scale);
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
+window.addEventListener('orientationchange',()=>setTimeout(fitWholeTableOnPhone,150),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
  const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse()];
