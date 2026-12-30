@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head>
-<!-- Republish Futures dashboard after shared Pages preservation fix --><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.1, maximum-scale=5, user-scalable=yes">
+<!-- Republish Futures dashboard after shared Pages preservation fix --><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.1, maximum-scale=10, user-scalable=yes">
 <title>Система Ниппель — Binance Futures</title>
 <style>
 :root{
@@ -153,10 +153,10 @@ tr:hover td{
 
 @media (max-width: 700px){
  body{padding:8px;overflow-x:hidden}
- .tablewrap{width:100%;max-width:100%;overflow-x:auto!important;overflow-y:hidden!important;max-height:none;border:0;position:relative;isolation:isolate;touch-action:pan-x pan-y}
+ .tablewrap{width:100%;max-width:100%;overflow-x:auto!important;overflow-y:visible!important;max-height:none;border:0;position:relative;isolation:isolate;-webkit-overflow-scrolling:touch}
  #tbl{width:1390px;min-width:1390px;max-width:1390px}
- #tbl th:first-child,#tbl td:first-child{position:relative!important;left:auto!important;z-index:60!important;background:#202832!important}
- #tbl th:nth-child(2),#tbl td:nth-child(2){position:relative!important;left:auto!important;z-index:59!important;background:#202832!important}
+ #tbl th:first-child,#tbl td:first-child{position:-webkit-sticky!important;position:sticky!important;left:0!important;width:90px!important;min-width:90px!important;max-width:90px!important;z-index:60!important;background:#202832!important}
+ #tbl th:nth-child(2),#tbl td:nth-child(2){position:-webkit-sticky!important;position:sticky!important;left:90px!important;width:52px!important;min-width:52px!important;max-width:52px!important;z-index:59!important;background:#202832!important}
  #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important;background:#293746!important}
 }
 
@@ -951,36 +951,21 @@ async function scan(){
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
 
-function syncFrozenColumns(){
-  const wrap=$('tablewrap'),table=$('tbl');
-  if(!wrap||!table||window.innerWidth>700)return;
-  const x=wrap.scrollLeft||0;
-  table.querySelectorAll('tr').forEach(row=>{
-    const first=row.children[0],second=row.children[1];
-    if(first){const head=row.parentElement.tagName==='THEAD';first.style.transform='translate3d('+x+'px,0,0)';first.style.position=head?'sticky':'relative';first.style.top=head?'0':'auto';first.style.zIndex=head?'70':'60';first.style.backgroundColor=head?'#293746':'#202832';}
-    if(second){const head=row.parentElement.tagName==='THEAD';second.style.transform='translate3d('+x+'px,0,0)';second.style.position=head?'sticky':'relative';second.style.top=head?'0':'auto';second.style.zIndex=head?'69':'59';second.style.backgroundColor=head?'#293746':'#202832';}
-  });
-}
 function fitWholeTableOnPhone(){
-  const wrap=$('tablewrap');
-  if(!wrap)return;
+  const wrap=$('tablewrap'),table=$('tbl');
+  if(!wrap||!table)return;
   if(window.innerWidth<=700){
     wrap.style.width='100%';
     wrap.style.maxWidth='100%';
     wrap.style.overflowX='auto';
-    wrap.style.overflowY='hidden';
-    if(!wrap.dataset.freezeListener){
-      wrap.addEventListener('scroll',syncFrozenColumns,{passive:true});
-      wrap.dataset.freezeListener='1';
-    }
-    syncFrozenColumns();
+    wrap.style.overflowY='visible';
+    table.querySelectorAll('th,td').forEach(cell=>cell.style.transform='');
   }else{
     wrap.style.width='';
     wrap.style.maxWidth='';
     wrap.style.overflowX='auto';
     wrap.style.overflowY='visible';
-    const table=$('tbl');
-    if(table)table.querySelectorAll('th,td').forEach(cell=>cell.style.transform='');
+    table.querySelectorAll('th,td').forEach(cell=>cell.style.transform='');
   }
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
