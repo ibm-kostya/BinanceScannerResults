@@ -206,42 +206,32 @@ function createFuturesPriceStream(rows){
  const streams=rows.map(row=>row.symbol.toLowerCase()+'@kline_1m').join('/');
  let socket=null,closed=false;
  function recalc(row,closedCandle=false){
-  const candles=row._priceCandles;if(!candles||!candles.length)return false;
-  const prices=PRICE_WINDOWS.map(w=>average(candles,w,'close'));
-  const cyclePriceChanges=prices.slice(1).map((v,i)=>pct(v,prices[i])).reverse();
-  // Каждая точка объёма рассчитывается на отдельном равном интервале
-  // между соседними границами PRICE_WINDOWS; порядок совпадает с ценовыми точками.
-  const cycleVolumeChanges=PRICE_WINDOWS.slice(1).map((w,i)=>{
-   const from=PRICE_WINDOWS[i];
-   const net=sumVolumeBetweenWindows(candles,from,w,'netQuoteVolume');
-   const total=sumVolumeBetweenWindows(candles,from,w,'quoteVolume');
-   return net==null||total==null||total<=0?null:net/total*100;
-  }).reverse();
-  // Цена 1 накапливает новые изменения. На каждом цикле её прошлый
-  // накопленный результат переходит в Цену 2, прошлый результат Цены 2 — в Цену 3 и т.д.
-  // Точки 2–12 ничего не прибавляют: они только передают дальше предыдущий результат.
+  const candles=row._priceCandles||[];
+  // Используем текущую цену из существующего kline-потока и те же границы
+  // 37,77-секундных окон, которые использует расчёт частоты сделок.
   if(!Array.isArray(row._accumulatedPriceChanges))row._accumulatedPriceChanges=Array(12).fill(null);
   if(!Array.isArray(row._accumulatedVolumeChanges))row._accumulatedVolumeChanges=Array(12).fill(null);
   const now=Date.now();
   if(Number.isFinite(row._nextAccumulationAt)&&now>=row._nextAccumulationAt){
    const previousPrice=row._accumulatedPriceChanges.slice();
    const previousVolume=row._accumulatedVolumeChanges.slice();
-   // Сдвигаем уже накопленные результаты: Цена 1 -> Цена 2 -> Цена 3 ...
    for(let i=0;i<11;i++){
     row._accumulatedPriceChanges[i]=previousPrice[i+1];
     row._accumulatedVolumeChanges[i]=previousVolume[i+1];
    }
-   // Только Цена 1 / Объём 1 накапливает новое изменение текущего цикла.
-   const oldPrice1=previousPrice[11],newPrice=cyclePriceChanges[11];
-   const oldVolume1=previousVolume[11],newVolume=cycleVolumeChanges[11];
+   const startPrice=Number(row._priceWindowStartPrice);
+   const endPrice=Number(row._livePrice);
+   const newPrice=startPrice>0&&endPrice>0?(endPrice-startPrice)/startPrice*100:null;
+   const oldPrice1=previousPrice[11];
    row._accumulatedPriceChanges[11]=newPrice==null?oldPrice1:(oldPrice1==null?newPrice:oldPrice1+newPrice);
-   row._accumulatedVolumeChanges[11]=newVolume==null?oldVolume1:(oldVolume1==null?newVolume:oldVolume1+newVolume);
+   if(endPrice>0)row._priceWindowStartPrice=endPrice;
    row._nextAccumulationAt+=PRICE_WINDOW_STEP*60000;
    if(row._nextAccumulationAt<=now)row._nextAccumulationAt=now+PRICE_WINDOW_STEP*60000;
   }
   row.priceChanges=row._accumulatedPriceChanges.slice();
   row.volumeChanges=row._accumulatedVolumeChanges.slice();
-  row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;return true;
+  if(candles.length){row.candleEnd=candles[candles.length-1].end;row.candleCount=candles.length;}
+  return Number.isFinite(Number(row._livePrice))&&Number(row._livePrice)>0;
  }
  function onMessage(event){
   let msg;try{msg=JSON.parse(event.data)}catch(_){return;}
@@ -878,7 +868,7 @@ async function scan(){
   const rows=contracts.map(x=>({
    symbol:x.symbol,ticker:x.symbol.replace(/USDT$/,''),change24h:Number(x.t.priceChangePercent),
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
-   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
+   quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_priceWindowStartPrice:Number(x.t.lastPrice),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
    _accumulatedTradeFrequency:Array(12).fill(null),tradeFrequency:Array(12).fill(null),_frequencyNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000
   }));
