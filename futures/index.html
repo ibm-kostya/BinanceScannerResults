@@ -61,9 +61,9 @@ table{
  border-collapse:separate;
  border-spacing:0;
  white-space:nowrap;
- width:3262px;
- min-width:3262px;
- max-width:3262px;
+ width:1390px;
+ min-width:1390px;
+ max-width:1390px;
  table-layout:fixed;
 }
 
@@ -161,10 +161,7 @@ tr:hover td{
 th:nth-child(1),td:nth-child(1),
 th:nth-child(2),td:nth-child(2),
 th:nth-child(14),td:nth-child(14),
-th:nth-child(26),td:nth-child(26),
-th:nth-child(38),td:nth-child(38),
-th:nth-child(50),td:nth-child(50),
-th:nth-child(62),td:nth-child(62){
+th:nth-child(26),td:nth-child(26){
  box-shadow:none!important;
  border-right:5px solid #fff!important;
 }
@@ -1119,14 +1116,14 @@ async function scan(){
 function fitWholeTableOnPhone(){
  const wrap=$('tablewrap'),table=$('tbl');
  if(!wrap||!table||window.innerWidth>700)return;
- const naturalWidth=3262;
+ const naturalWidth=1390;
  const availableWidth=Math.max(1,wrap.clientWidth);
  table.style.zoom=String(Math.min(1,availableWidth/naturalWidth));
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice().reverse(),...(x.tradeFrequency||Array(12).fill(null)).slice().reverse(),...(x.tradeNotional||Array(12).fill(null)).slice().reverse(),...(x.bookImbalance||Array(12).fill(null)).slice().reverse(),...(x.regressionValues||Array(12).fill(null)).slice().reverse()];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice(),...(x.regressionValues||Array(12).fill(null)).slice().reverse()];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -1149,7 +1146,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
    // минусы — к центру снизу; сортировка использует знак самого показателя.
    // При ручной сортировке по частоте объединяем плюсовые и минусовые
    // значения по абсолютной величине, как раньше сортировался объём.
-   const isFrequencyColumn=manualSortColumn>=14&&manualSortColumn<=25;
+   const isFrequencyColumn=false;
    if(isFrequencyColumn){
     const valueFor=row=>vals(row)[manualSortColumn-1];
     rows.sort((a,b)=>{
@@ -1187,9 +1184,9 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(i+1)),...Array.from({length:12},(_,i)=>'Чистая частота /с '+(i+1)),...Array.from({length:12},(_,i)=>'Денежный перевес % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1)),...Array.from({length:12},(_,i)=>'Регрессия '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Регрессия '+(i+1))];
 
- const scales=Array.from({length:61},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
+ const scales=Array.from({length:25},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
  const colorFor=(v,col)=>{const n=Number(v);if(!Number.isFinite(n)||n===0)return '#1b222b';const scale=scales[col]||Math.abs(n)||1,amount=.92*Math.pow(clamp(Math.abs(n)/scale,0,1),.40),target=n>0?[0,190,85]:[220,48,55],base=[27,34,43];return 'rgb('+base.map((v,i)=>mix(v,target[i],amount)).join(',')+')';};
  const priceScale=Math.max(0,...visible.flatMap(x=>vals(x).slice(1,13).filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).map(v=>Math.abs(Number(v)))));
