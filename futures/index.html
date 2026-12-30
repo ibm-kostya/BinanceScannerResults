@@ -864,8 +864,9 @@ $('tbl').addEventListener('click',event=>{
  }else{manualSortColumn=column;manualSortDirection=column===0?1:-1;}
  if(lastRows.length)render(lastRows,true,manualSortColumn!==null);
 });
-// Manual-only mode: no initial scan, no timer, no visibility auto-refresh.
+// Автоматический запуск при открытии страницы; кнопка позволяет перезапустить сканирование.
 $('refresh').addEventListener('click',()=>{if(!busy)scan();});
+scan();
 
 })();
 </script></body></html>
