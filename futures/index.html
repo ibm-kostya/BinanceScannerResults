@@ -645,7 +645,9 @@ function updateRegression(rows,now){
    const target=(price-pending.price)/pending.price*100;
    if(Number.isFinite(target))regressionState.samples.push({features:pending.features,target,featureCount:pending.count});
   }
-  if(Number.isFinite(price)&&price>0)row._regressionPending={features:regressionFeatures(row,count),count,price};
+  const requiredBlocks=[row.priceChanges,row.tradeFrequency,row.tradeNotional];
+  const enoughBaseData=requiredBlocks.every(block=>Array.isArray(block)&&block.filter(v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))).length>=3);
+  if(enoughBaseData&&Number.isFinite(price)&&price>0)row._regressionPending={features:regressionFeatures(row,count),count,price};
   else row._regressionPending=null;
  }
  if(regressionState.samples.length>5000)regressionState.samples.splice(0,regressionState.samples.length-5000);
