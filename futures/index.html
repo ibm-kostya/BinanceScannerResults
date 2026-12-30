@@ -811,6 +811,7 @@ async function scan(){
   const bookOk=futuresBookResult.ready;
   renderBookErrors();
   renderBookGroups();
+  renderTradeDiagnostics();
   // Keep 24h change as data only. render() preserves manual table sorting.
   lastRows=rows;
   render(rows);
@@ -820,6 +821,7 @@ async function scan(){
     const readyF=activeDepthManagers[0].compute();
     renderBookErrors();
     renderBookGroups();
+    renderTradeDiagnostics();
     const livePrices=activePriceManager?activePriceManager.compute():0;
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
