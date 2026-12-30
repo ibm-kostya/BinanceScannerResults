@@ -538,13 +538,12 @@ function createFuturesTradeStream(rows){
 let liveBookTimer=null;
 function updateAccumulatedBookImbalance(rows,manager,now){
  if(!manager||typeof manager.getIntervalImbalance!=='function')return;
- const stepMs=PRICE_WINDOW_STEP*60000;
+ const stepMs=33000;
  for(const row of rows){
   if(!Array.isArray(row.bookImbalance))row.bookImbalance=Array(12).fill(null);
   if(!Number.isFinite(row._bookNextAccumulationAt))row._bookNextAccumulationAt=now+stepMs;
   while(now>=row._bookNextAccumulationAt){
-   const end=row._bookNextAccumulationAt,start=end-stepMs;
-   const value=manager.getIntervalImbalance(row.symbol,start,end);
+   const value=manager.getCurrentImbalance(row.symbol);
    const previous=row.bookImbalance.slice();
    for(let i=0;i<11;i++)row.bookImbalance[i]=previous[i+1];
    if(Number.isFinite(value)){
@@ -597,7 +596,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
    close(){for(const manager of managers)manager.close();},
    getErrors(){return managers.flatMap(manager=>manager.getErrors());},
    getGroupStats(){return managers.map(manager=>manager.getStats());},
-   getIntervalImbalance(symbol,from,to){const values=managers.map(manager=>manager.getIntervalImbalance(symbol,from,to)).filter(Number.isFinite);return values.length?values[0]:null;},
+   getCurrentImbalance(symbol){const values=managers.map(manager=>manager.getCurrentImbalance(symbol)).filter(Number.isFinite);return values.length?values[0]:null;},
    books
   };
  }
@@ -610,7 +609,6 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
  }]));
  let socket=null,closed=false,initialDone=0,reconnectTimer=null,reconnecting=false,connected=false;
  const diagnosticErrors=[];
- const imbalanceSamples=new Map(rows.map(row=>[row.symbol,[]]));
  function recordBookError(symbol,error){
   const message=error&&error.message?error.message:String(error||'Неизвестная ошибка');
   diagnosticErrors.push(label+' · '+symbol+' · '+message);
@@ -709,14 +707,6 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
    const snapshot=snapshotArrays(book);
    const values=fullBookGroupChanges(snapshot);
    book.row.orderBookChanges=values;
-   if(!isSpot&&snapshot.bids.length>=1000&&snapshot.asks.length>=1000){
-    let bid=0,ask=0,valid=true;
-    for(let i=0;i<1000;i++){
-     const bp=Number(snapshot.bids[i][0]),bq=Number(snapshot.bids[i][1]),ap=Number(snapshot.asks[i][0]),aq=Number(snapshot.asks[i][1]);
-     if(!(bp>0)||!(bq>=0)||!(ap>0)||!(aq>=0)){valid=false;break;}bid+=bp*bq;ask+=ap*aq;
-    }
-    const total=bid+ask;if(valid&&total>0){const samples=imbalanceSamples.get(book.row.symbol);samples.push({time:Date.now(),value:(bid-ask)/total*100});while(samples.length&&samples[0].time<Date.now()-600000)samples.shift();}
-   }
   }
   return ready;
  }
@@ -802,8 +792,22 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
  }
  function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
  function getStats(){let ready=0;for(const book of books.values())if(book.ready)ready++;return {name:label,ready,total:books.size,connected,reconnecting,errors:diagnosticErrors.length};}
- function getIntervalImbalance(symbol,from,to){const samples=imbalanceSamples.get(symbol)||[];const values=samples.filter(x=>x.time>=from&&x.time<to).map(x=>x.value);return values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
- return {start,compute,close,books,getErrors,getStats,getIntervalImbalance};
+ function getCurrentImbalance(symbol){
+  const book=books.get(symbol);
+  if(!book||!book.ready)return null;
+  const snapshot=snapshotArrays(book);
+  if(snapshot.bids.length<1000||snapshot.asks.length<1000)return null;
+  let bid=0,ask=0;
+  for(let i=0;i<1000;i++){
+   const bp=Number(snapshot.bids[i][0]),bq=Number(snapshot.bids[i][1]);
+   const ap=Number(snapshot.asks[i][0]),aq=Number(snapshot.asks[i][1]);
+   if(!(bp>0)||!(bq>=0)||!(ap>0)||!(aq>=0))return null;
+   bid+=bp*bq;ask+=ap*aq;
+  }
+  const total=bid+ask;
+  return total>0?(bid-ask)/total*100:null;
+ }
+ return {start,compute,close,books,getErrors,getStats,getCurrentImbalance};
 }
 
 // Семь накопительных групп стакана. Группа считается только при полном
@@ -941,7 +945,7 @@ async function scan(){
   activeDepthManagers=[futuresDepthManager];activePriceManager=futuresPriceManager;activeTradeManager=tradeManager;
   const futuresBookResult=await futuresDepthManager.start();
   const bookAccumulationStart=Date.now();
-  for(const row of rows)row._bookNextAccumulationAt=bookAccumulationStart+PRICE_WINDOW_STEP*60000;
+  for(const row of rows)row._bookNextAccumulationAt=bookAccumulationStart+33000;
   await Promise.all([futuresPriceManager.start(),tradeManager.start()]);
   futuresApi.close();spotApi.close();
   const bookOk=futuresBookResult.ready;
