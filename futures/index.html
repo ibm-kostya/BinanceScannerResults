@@ -411,7 +411,7 @@ function createFuturesTradeStream(rows){
   socket.onopen=()=>{
    if(sockets[index]!==socket)return;
    clearTimeout(timeout);d.state='открыт';d.error='';retryAttempts[index]=0;
-   if(d.reconnects>0)d.reconnects++;
+   if(!initial)d.reconnects++;
    finishInitial(true);
   };
   socket.onmessage=event=>{if(sockets[index]===socket)onMessage(index,event);};
