@@ -152,10 +152,10 @@ tr:hover td{
 }
 
 @media (max-width: 700px){
- body{padding:8px;overflow-x:auto}
- /* Не даём обёртке перехватывать sticky: первые два столбца
-    должны оставаться у левого края экрана при прокрутке всей страницы. */
- .tablewrap{width:1390px;max-width:none;overflow-x:clip!important;overflow-y:visible;max-height:none;border:0}
+ body{padding:8px;overflow-x:hidden}
+ /* На телефоне прокручивается только таблица. Первые два столбца
+    остаются закреплёнными внутри этого же scroll-контейнера. */
+ .tablewrap{width:100%;max-width:100%;overflow-x:auto!important;overflow-y:visible;max-height:none;border:0;position:relative;isolation:isolate}
  #tbl th:first-child,#tbl td:first-child{position:sticky!important;left:0!important;z-index:60!important}
  #tbl th:nth-child(2),#tbl td:nth-child(2){position:sticky!important;left:90px!important;z-index:59!important}
  #tbl thead th:first-child,#tbl thead th:nth-child(2){z-index:70!important}
@@ -953,27 +953,19 @@ async function scan(){
 }
 
 function fitWholeTableOnPhone(){
- const wrap=$('tablewrap'),table=$('tbl');
- if(!wrap||!table)return;
- const body=document.body;
- if(window.innerWidth>700){
-  body.style.zoom='';
-  body.style.width='';
-  wrap.style.width='';
-  wrap.style.maxWidth='';
-  wrap.style.overflowX='auto';
-  return;
- }
- // Zoom out the complete page content so every table column is visible at once.
- // Keep the table's native 1390px layout and sticky first two columns intact.
- const naturalWidth=1390;
- const viewportWidth=Math.max(1,document.documentElement.clientWidth-16);
- const scale=Math.min(1,viewportWidth/naturalWidth);
- body.style.width=naturalWidth+'px';
- body.style.zoom=String(scale);
- wrap.style.width=naturalWidth+'px';
- wrap.style.maxWidth='none';
- wrap.style.overflowX='visible';
+  // Не масштабируем страницу: горизонтальная прокрутка должна работать
+  // внутри tablewrap, чтобы два первых столбца оставались закреплёнными.
+  const wrap=$('tablewrap');
+  if(!wrap)return;
+  if(window.innerWidth<=700){
+    wrap.style.width='100%';
+    wrap.style.maxWidth='100%';
+    wrap.style.overflowX='auto';
+  }else{
+    wrap.style.width='';
+    wrap.style.maxWidth='';
+    wrap.style.overflowX='auto';
+  }
 }
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 window.addEventListener('orientationchange',()=>setTimeout(fitWholeTableOnPhone,150),{passive:true});
