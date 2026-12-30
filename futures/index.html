@@ -448,26 +448,19 @@ function createFuturesTradeStream(rows){
   const now=Date.now();let ready=0;diag.windowEvents=Array(6).fill(0);
   for(const row of rows){
    const list=history.get(row.symbol)||[];
-   const netUSDT=[],priceChange=[],frequency=[];
+   const frequency=[];
    for(let i=0;i<WINDOWS.length;i++){
     const durationMs=WINDOWS[i]*60000,from=now-durationMs;
-    if(!startedAt||now-startedAt<durationMs){netUSDT.push(null);priceChange.push(null);frequency.push(null);continue;}
-    let buy=0,sell=0,qtySum=0,quoteSum=0,count=0,lastPrice=null,lastTime=-Infinity;
+    if(!startedAt||now-startedAt<durationMs){frequency.push(null);continue;}
+    let count=0;
     for(const trade of list){
      if(trade.time<from||trade.time>now)continue;
-     count++;qtySum+=trade.qty;quoteSum+=trade.notional;
-     if(trade.buy)buy+=trade.notional;else sell+=trade.notional;
-     if(trade.time>=lastTime){lastTime=trade.time;lastPrice=trade.price;}
+     count++;
     }
     diag.windowEvents[i]+=count;
-    if(!count||qtySum<=0){netUSDT.push(null);priceChange.push(null);frequency.push(null);continue;}
-    const vwap=quoteSum/qtySum;
-    netUSDT.push(buy-sell);
-    priceChange.push(vwap>0&&lastPrice>0?(lastPrice-vwap)/vwap*100:null);
+    if(!count){frequency.push(null);continue;}
     frequency.push(count/(durationMs/1000));
    }
-   row.netTradeUSDT=netUSDT;
-   row.avgTradePriceChange=priceChange;
    row.tradeFrequency=frequency;
    if((perSymbol.get(row.symbol)||0)>0)ready++;
   }
@@ -503,7 +496,12 @@ function createFuturesTradeStream(rows){
   for(const socket of sockets)if(socket){try{socket.close();}catch(_){}}
   diag.state='остановлено';
  }
- return {start,compute,close,getDiagnostics};
+ function getIntervalImbalance(symbol,from,to){
+  const list=history.get(symbol)||[];let buy=0,sell=0;
+  for(const trade of list){if(trade.time<from||trade.time>=to)continue;if(trade.buy)buy+=trade.notional;else sell+=trade.notional;}
+  const total=buy+sell;return total>0?(buy-sell)/total*100:null;
+ }
+ return {start,compute,close,getDiagnostics,getIntervalImbalance};
 }
 let liveBookTimer=null;
 function renderTradeDiagnostics(){
@@ -546,6 +544,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
    close(){for(const manager of managers)manager.close();},
    getErrors(){return managers.flatMap(manager=>manager.getErrors());},
    getGroupStats(){return managers.map(manager=>manager.getStats());},
+   getIntervalImbalance(symbol,from,to){const values=managers.map(manager=>manager.getIntervalImbalance(symbol,from,to)).filter(Number.isFinite);return values.length?values[0]:null;},
    books
   };
  }
@@ -558,6 +557,7 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
  }]));
  let socket=null,closed=false,initialDone=0,reconnectTimer=null,reconnecting=false,connected=false;
  const diagnosticErrors=[];
+ const imbalanceSamples=new Map(rows.map(row=>[row.symbol,[]]));
  function recordBookError(symbol,error){
   const message=error&&error.message?error.message:String(error||'Неизвестная ошибка');
   diagnosticErrors.push(label+' · '+symbol+' · '+message);
@@ -656,7 +656,14 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
    const snapshot=snapshotArrays(book);
    const values=fullBookGroupChanges(snapshot);
    book.row.orderBookChanges=values;
-   if(!isSpot){const notionals=fullBookGroupNotionals(snapshot);book.row.bookNetUSDT=notionals.bid.map((v,i)=>Number.isFinite(v)&&Number.isFinite(notionals.ask[i])?v-notionals.ask[i]:null);}
+   if(!isSpot&&snapshot.bids.length>=1000&&snapshot.asks.length>=1000){
+    let bid=0,ask=0,valid=true;
+    for(let i=0;i<1000;i++){
+     const bp=Number(snapshot.bids[i][0]),bq=Number(snapshot.bids[i][1]),ap=Number(snapshot.asks[i][0]),aq=Number(snapshot.asks[i][1]);
+     if(!(bp>0)||!(bq>=0)||!(ap>0)||!(aq>=0)){valid=false;break;}bid+=bp*bq;ask+=ap*aq;
+    }
+    const total=bid+ask;if(valid&&total>0){const samples=imbalanceSamples.get(book.row.symbol);samples.push({time:Date.now(),value:(bid-ask)/total*100});while(samples.length&&samples[0].time<Date.now()-180000)samples.shift();}
+   }
   }
   return ready;
  }
@@ -742,7 +749,8 @@ function createLocalDepthManager(rows,market,isShard=false,groupLabel='',groupIn
  }
  function close(){closed=true;if(reconnectTimer!==null){clearTimeout(reconnectTimer);reconnectTimer=null;}if(socket){try{socket.close()}catch(_){}socket=null;}}
  function getStats(){let ready=0;for(const book of books.values())if(book.ready)ready++;return {name:label,ready,total:books.size,connected,reconnecting,errors:diagnosticErrors.length};}
- return {start,compute,close,books,getErrors,getStats};
+ function getIntervalImbalance(symbol,from,to){const samples=imbalanceSamples.get(symbol)||[];const values=samples.filter(x=>x.time>=from&&x.time<to).map(x=>x.value);return values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
+ return {start,compute,close,books,getErrors,getStats,getIntervalImbalance};
 }
 
 // Семь накопительных групп стакана. Группа считается только при полном
@@ -867,14 +875,13 @@ async function scan(){
    lastPrice:Number(x.t.lastPrice),markPrice:null,indexPrice:null,fundingRate:null,
    quoteVolume24h:Number(x.t.quoteVolume),priceChanges:Array(12).fill(null),volumeChanges:Array(12).fill(null),_nextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,
    candleEnd:null,candleCount:0,_priceCandles:[],_livePrice:Number(x.t.lastPrice),
-   orderBookChanges:[null,null,null,null,null,null],netTradeUSDT:Array(6).fill(null),avgTradePriceChange:Array(6).fill(null),tradeFrequency:Array(6).fill(null)
+   bookImbalanceChanges:Array(12).fill(null),tradeImbalanceChanges:Array(12).fill(null),_accumulatedBookImbalance:Array(12).fill(null),_accumulatedTradeImbalance:Array(12).fill(null),_imbalanceNextAccumulationAt:accumulationStart+PRICE_WINDOW_STEP*60000,tradeFrequency:Array(6).fill(null)
   }));
   const ok=rows.length,errors=0,errorSamples=[];
   // Сохраняем все успешно рассчитанные монеты из выбранного ТОП-100 без фильтров по объёму и Trade Count.
   // Весь список сохраняем без фильтрации; порядок строк задаёт история корреляции.
   // Оставляем только Futures; Spot удалён по согласованному решению.
   const bookCandidates=rows.slice();
-  for(const row of rows)row.orderBookChanges=[null,null,null,null,null,null];
   const futuresDepthManager=createLocalDepthManager(bookCandidates,'Futures');
   const futuresPriceManager=createFuturesPriceStream(bookCandidates);
   const tradeManager=createFuturesTradeStream(bookCandidates);
@@ -900,6 +907,7 @@ async function scan(){
     const liveMarks=activeMarkManager?activeMarkManager.compute(lastRows):0;
     const liveTickers=activeTickerManager?activeTickerManager.compute(lastRows):0;
     const liveTrades=activeTradeManager?activeTradeManager.compute():0;
+    updateAccumulatedImbalances(lastRows,activeDepthManagers[0],activeTradeManager);
     render(lastRows,true);
     $('status').textContent='Поток активен · цены Futures '+livePrices+'/'+lastRows.length+' · 24ч тикеры '+liveTickers+'/'+lastRows.length+' · mark/funding '+liveMarks+'/'+lastRows.length+' · стаканы Futures '+readyF+'/'+lastRows.length+' · сделки Futures '+liveTrades+'/'+lastRows.length+' · обновления в реальном времени';
    }
@@ -915,9 +923,24 @@ async function scan(){
   $('stats').innerHTML='<div class="stat">Данные не получены. Таблица не содержит подменённых или Spot-данных.</div>';
  }finally{busy=false;$('refresh').disabled=false;$('refresh').textContent='Запустить один раз'}
 }
+function updateAccumulatedImbalances(rows,bookManager,tradeManager){
+ const stepMs=PRICE_WINDOW_STEP*60000,now=Date.now();
+ for(const row of rows){
+  const to=row._imbalanceNextAccumulationAt;if(!Number.isFinite(to)||now<to)continue;
+  const from=to-stepMs;
+  const bookValue=bookManager&&bookManager.getIntervalImbalance?bookManager.getIntervalImbalance(row.symbol,from,to):null;
+  const tradeValue=tradeManager&&tradeManager.getIntervalImbalance?tradeManager.getIntervalImbalance(row.symbol,from,to):null;
+  const pb=row._accumulatedBookImbalance.slice(),pt=row._accumulatedTradeImbalance.slice();
+  for(let i=0;i<11;i++){row._accumulatedBookImbalance[i]=pb[i+1];row._accumulatedTradeImbalance[i]=pt[i+1];}
+  row._accumulatedBookImbalance[11]=bookValue==null?pb[11]:(pb[11]==null?bookValue:pb[11]+bookValue);
+  row._accumulatedTradeImbalance[11]=tradeValue==null?pt[11]:(pt[11]==null?tradeValue:pt[11]+tradeValue);
+  row.bookImbalanceChanges=row._accumulatedBookImbalance.slice();row.tradeImbalanceChanges=row._accumulatedTradeImbalance.slice();
+  row._imbalanceNextAccumulationAt+=stepMs;if(row._imbalanceNextAccumulationAt<=now)row._imbalanceNextAccumulationAt=now+stepMs;
+ }
+}
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.orderBookChanges||Array(6).fill(null)),...(x.bookNetUSDT||Array(6).fill(null)),...(x.avgTradePriceChange||Array(6).fill(null)),...(x.netTradeUSDT||Array(6).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)),...(x.volumeChanges||Array(12).fill(null)).slice().reverse(),...(x.bookImbalanceChanges||Array(12).fill(null)),...(x.tradeImbalanceChanges||Array(12).fill(null)),...(x.tradeFrequency||Array(6).fill(null))];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
@@ -995,7 +1018,7 @@ function render(rows,preserveScroll=false,applyManualSort=false){
  lastVisibleRows=rows;
  $('stats').innerHTML='';
   const visible=rows;
- const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:6},(_,i)=>'Средняя цена стакана % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница стакана USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Изменение средней цены сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Чистая разница сделок USDT '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок /с '+(i+1))];
+ const labels=['Тикер','24ч %',...Array.from({length:12},(_,i)=>'Цена '+(12-i)),...Array.from({length:12},(_,i)=>'Объём '+(i+1)+' %'),...Array.from({length:12},(_,i)=>'Перевес стакана % '+(i+1)),...Array.from({length:12},(_,i)=>'Перевес сделок % '+(i+1)),...Array.from({length:6},(_,i)=>'Частота сделок /с '+(i+1))];
 
  const scales=Array.from({length:55},(_,col)=>{const a=visible.map(x=>Math.abs(Number(vals(x)[col]))).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?a[Math.min(a.length-1,Math.floor((a.length-1)*.95))]:0;});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>Math.round(a+(b-a)*t);
