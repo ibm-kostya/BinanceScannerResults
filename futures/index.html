@@ -96,15 +96,25 @@ th[data-sort-col]:active{background:#38516a}
 th[data-sort-col]:hover{background:#34495d}
 
 
-/* Обычные, незакреплённые первые три столбца */
+/* Первые два столбца остаются видимыми при горизонтальной прокрутке */
 th:first-child,td:first-child{
+ position:sticky;
+ left:0;
  width:90px;
  min-width:90px;
  max-width:90px;
  text-align:left;
+ z-index:7;
 }
+th:nth-child(2),td:nth-child(2){
+ position:sticky;
+ left:90px;
+ z-index:6;
+}
+thead th:first-child,thead th:nth-child(2){z-index:9;}
 
 /* Все числовые столбцы сохраняют прежнюю ширину 52px */
+
 th:nth-child(n+2),
 td:nth-child(n+2){
  width:52px;
