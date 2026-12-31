@@ -628,7 +628,7 @@ function predictOrdinaryRegression(model,features){
 }
 function startRegression(rows,startAt){
  regressionState={samples:[],model:null,startAt,nextAt:startAt+3*PRICE_WINDOW_STEP*60000};
- for(const row of rows){row._regressionPending=null;row.regressionForecast=null;row.regressionAccumulated=0;row.regressionValues=Array(12).fill(null);}
+ for(const row of rows){row._regressionPending=null;row.regressionForecast=null;row.regressionAccumulated=0;row.regressionHasAccumulated=false;row.regressionValues=Array(12).fill(null);}
 }
 function updateRegression(rows,now){
  const stepMs=PRICE_WINDOW_STEP*60000;
@@ -657,7 +657,7 @@ function updateRegression(rows,now){
   for(let i=0;i<11;i++)history[i]=history[i+1];
   history[11]=forecast;
   row.regressionValues=history;
-  if(Number.isFinite(forecast))row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;
+  if(Number.isFinite(forecast)){row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;row.regressionHasAccumulated=true;}
   row.regressionForecast=forecast;
  }
  regressionState.nextAt+=stepMs;
@@ -1124,7 +1124,7 @@ function fitWholeTableOnPhone(){
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice(),...(x.regressionValues||Array(12).fill(null)).slice().reverse().map((v,i)=>i===0?(Number(x.regressionAccumulated)||0):v)];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice(),...(x.regressionValues||Array(12).fill(null)).slice().reverse().map((v,i)=>i===0?(x.regressionHasAccumulated?Number(x.regressionAccumulated):null):v)];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
