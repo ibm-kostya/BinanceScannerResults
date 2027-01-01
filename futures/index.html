@@ -654,16 +654,12 @@ function updateRegression(rows,now){
  const model=regressionState.model;
  for(const row of rows){
   const forecast=model?predictOrdinaryRegression(model,regressionFeatures(row,model.count)):null;
-  const history=Array.isArray(row.regressionValues)?row.regressionValues:Array(12).fill(null);
-  for(let i=0;i<11;i++)history[i]=history[i+1];
   if(Number.isFinite(forecast)){
    row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;
    row.regressionHasAccumulated=true;
-   history[11]=row.regressionAccumulated;
-  }else{
-   history[11]=null;
   }
-  row.regressionValues=history;
+  const currentRegression=row.regressionHasAccumulated?row.regressionAccumulated:null;
+  row.regressionValues=Array(12).fill(currentRegression);
   row.regressionForecast=forecast;
  }
  regressionState.nextAt+=stepMs;
