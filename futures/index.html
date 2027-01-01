@@ -629,7 +629,7 @@ function predictOrdinaryRegression(model,features){
 }
 function startRegression(rows,startAt){
  regressionState={samples:[],model:null,startAt,nextAt:startAt+3*PRICE_WINDOW_STEP*60000};
- for(const row of rows){row._regressionPending=null;row.regressionForecast=null;row.regressionAccumulated=0;row.regressionHasAccumulated=false;row.regressionValues=Array(12).fill(null);}
+ for(const row of rows){row._regressionPending=null;row.regressionForecast=null;row.regressionValues=Array(12).fill(null);}
 }
 function updateRegression(rows,now){
  const stepMs=PRICE_WINDOW_STEP*60000;
@@ -654,14 +654,14 @@ function updateRegression(rows,now){
  const model=regressionState.model;
  for(const row of rows){
   const forecast=model?predictOrdinaryRegression(model,regressionFeatures(row,model.count)):null;
-  const history=Array.isArray(row.regressionValues)?row.regressionValues:Array(12).fill(null);
-  for(let i=0;i<11;i++)history[i]=history[i+1];
-  if(Number.isFinite(forecast)){
-   row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;
-   row.regressionHasAccumulated=true;
-  }
-  history[11]=row.regressionHasAccumulated?row.regressionAccumulated:null;
-  row.regressionValues=history;
+  const previousRegression=Array.isArray(row.regressionValues)?row.regressionValues.slice():Array(12).fill(null);
+  const nextRegression=previousRegression.slice();
+  for(let i=0;i<11;i++)nextRegression[i]=previousRegression[i+1];
+  const oldRegression1=previousRegression[11];
+  nextRegression[11]=Number.isFinite(forecast)
+   ?(oldRegression1==null?forecast:oldRegression1+forecast)
+   :oldRegression1;
+  row.regressionValues=nextRegression;
   row.regressionForecast=forecast;
  }
  regressionState.nextAt+=stepMs;
