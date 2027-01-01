@@ -656,9 +656,14 @@ function updateRegression(rows,now){
   const forecast=model?predictOrdinaryRegression(model,regressionFeatures(row,model.count)):null;
   const history=Array.isArray(row.regressionValues)?row.regressionValues:Array(12).fill(null);
   for(let i=0;i<11;i++)history[i]=history[i+1];
-  history[11]=forecast;
+  if(Number.isFinite(forecast)){
+   row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;
+   row.regressionHasAccumulated=true;
+   history[11]=row.regressionAccumulated;
+  }else{
+   history[11]=null;
+  }
   row.regressionValues=history;
-  if(Number.isFinite(forecast)){row.regressionAccumulated=(Number(row.regressionAccumulated)||0)+forecast;row.regressionHasAccumulated=true;}
   row.regressionForecast=forecast;
  }
  regressionState.nextAt+=stepMs;
@@ -1125,7 +1130,7 @@ function fitWholeTableOnPhone(){
 window.addEventListener('resize',()=>requestAnimationFrame(fitWholeTableOnPhone),{passive:true});
 function render(rows,preserveScroll=false,applyManualSort=false){
  // Сортируем только по нажатию. Между нажатиями сохраняем зафиксированный порядок тикеров.
- const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice(),...(x.regressionValues||Array(12).fill(null)).slice().reverse().map((v,i)=>i===0?(x.regressionHasAccumulated?Number(x.regressionAccumulated):null):v)];
+ const vals=x=>[x.change24h,...(x.priceChanges||Array(12).fill(null)).slice(),...(x.regressionValues||Array(12).fill(null)).slice().reverse()];
  rows=rows.slice();
  if(applyManualSort&&manualSortColumn!==null){
   rows.sort((a,b)=>{
